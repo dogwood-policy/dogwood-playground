@@ -106,27 +106,9 @@ app.append(
 );
 paintThemeButton();
 
-function brandMark(): SVGSVGElement {
-  // Four notched petals around a centre: a stylised dogwood blossom.
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 32 32");
-  svg.setAttribute("class", "brand-mark");
-  svg.setAttribute("aria-hidden", "true");
-  for (const angle of [0, 90, 180, 270]) {
-    const p = document.createElementNS(NS, "path");
-    p.setAttribute("d", "M16 15C11 13 10 6 13 3.5l1.5 1.6L16 3l1.5 2.1L19 3.5C22 6 21 13 16 15z");
-    p.setAttribute("transform", `rotate(${angle} 16 16)`);
-    p.setAttribute("class", "petal");
-    svg.append(p);
-  }
-  const c = document.createElementNS(NS, "circle");
-  c.setAttribute("cx", "16");
-  c.setAttribute("cy", "16");
-  c.setAttribute("r", "2.6");
-  c.setAttribute("class", "pistil");
-  svg.append(c);
-  return svg;
+function brandMark(): HTMLImageElement {
+  // The dogwood-policy GitHub organization's logo.
+  return h("img.brand-mark", { src: "./logo-64.png", alt: "", width: "30", height: "30", decoding: "async" });
 }
 
 // Editors

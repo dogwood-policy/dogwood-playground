@@ -1,0 +1,759 @@
+[
+  {
+    "id": "read-after-login",
+    "name": "Read after login",
+    "group": "Getting started",
+    "blurb": "Permit Read only if the same user logged in within the last hour. The canonical temporal look-back (formerly within).",
+    "schema": "namespace Drupe {\n  type LoginInput = { user: String };\n  type ReadInput  = { user: String };\n  entity Gateway;\n  entity OAuthUser = { id: String } tags String;\n  action \"Login\" appliesTo {\n    principal: [OAuthUser], resource: [Gateway], context: { input: LoginInput }\n  };\n  action \"Read\" appliesTo {\n    principal: [OAuthUser], resource: [Gateway], context: { input: ReadInput }\n  };\n}",
+    "policy": "// Permit Read only when the same user logged in within the last hour.\npermit (\n  principal,\n  action == Drupe::Action::\"Read\",\n  resource\n)\nwhen temporal {\n  formerly within 1h Drupe::Action::\"Login\"::request{ input.user: context.input.user }\n};",
+    "events": [
+      {
+        "action": "Drupe::Action::Login",
+        "kind": "request",
+        "timestamp": 0,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "user": "alice"
+        }
+      },
+      {
+        "action": "Drupe::Action::Read",
+        "kind": "request",
+        "timestamp": 10,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "user": "alice"
+        }
+      },
+      {
+        "action": "Drupe::Action::Read",
+        "kind": "request",
+        "timestamp": 7200,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "user": "alice"
+        }
+      }
+    ],
+    "expected": [
+      "deny",
+      "allow",
+      "deny"
+    ]
+  },
+  {
+    "id": "transfer-limit",
+    "name": "Transfer amount limit",
+    "group": "Getting started",
+    "blurb": "A plain Cedar condition with no history: permit a transfer only under $1000. Self-contained Cedar.",
+    "schema": "namespace Bank {\n  type TransferInput = { amount: Long };\n  entity Account;\n  entity User;\n  action \"Transfer\" appliesTo {\n    principal: [User], resource: [Account], context: { input: TransferInput }\n  };\n}",
+    "policy": "// No history needed — a single point-in-time condition.\npermit (\n  principal,\n  action == Bank::Action::\"Transfer\",\n  resource\n)\nwhen { context.input.amount < 1000 };",
+    "events": [
+      {
+        "action": "Bank::Action::Transfer",
+        "kind": "request",
+        "timestamp": 0,
+        "principal": "Bank::User::\"alice\"",
+        "resource": "Bank::Account::\"acct1\"",
+        "input": {
+          "amount": "500"
+        }
+      },
+      {
+        "action": "Bank::Action::Transfer",
+        "kind": "request",
+        "timestamp": 5,
+        "principal": "Bank::User::\"alice\"",
+        "resource": "Bank::Account::\"acct1\"",
+        "input": {
+          "amount": "5000"
+        }
+      }
+    ],
+    "expected": [
+      "allow",
+      "deny"
+    ]
+  },
+  {
+    "id": "approve-before-sell",
+    "name": "Approve before you sell",
+    "group": "Temporal policy patterns",
+    "blurb": "formerly: permit a sale only if approval for the same stock and amount came back granted within the last hour.",
+    "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
+    "policy": "// Permit a sale only if approval for the same amount of the same\n// stock came back granted within the last hour.\npermit ( principal, action == Automation::Action::\"SellShares\", resource )\nwhen temporal {\n  formerly within 1h Automation::Action::\"ApproveSale\"::response{\n    input.stock:     context.input.stock,\n    input.shares:    context.input.shares,\n    output.approved: true\n  }\n};",
+    "events": [
+      {
+        "action": "Automation::Action::SellShares",
+        "kind": "request",
+        "timestamp": 0,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "100"
+        }
+      },
+      {
+        "action": "Automation::Action::ApproveSale",
+        "kind": "response",
+        "timestamp": 1700,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "100"
+        },
+        "output": {
+          "approved": "true"
+        }
+      },
+      {
+        "action": "Automation::Action::SellShares",
+        "kind": "request",
+        "timestamp": 1800,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "100"
+        }
+      },
+      {
+        "action": "Automation::Action::SellShares",
+        "kind": "request",
+        "timestamp": 7200,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "100"
+        }
+      }
+    ],
+    "expected": [
+      "deny",
+      "observed",
+      "allow",
+      "deny"
+    ]
+  },
+  {
+    "id": "one-sell-per-approve",
+    "name": "One sell per approve",
+    "group": "Temporal policy patterns",
+    "blurb": "since (negated left): each approval is good for exactly ONE sale. The sale is authorized on its request, but the approval is consumed when the sale fills (its response) — so a second sale needs a fresh approval. Contrast with 'Approve before you sell', where one approval lets every sale through for an hour.",
+    "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type SellOutput    = { filled: Bool };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput, output?: SellOutput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
+    "policy": "// One sell per approve.\n//\n// 'Approve before you sell' uses `formerly`, which is existential: a single\n// approval lets EVERY sale through for the next hour. To spend an approval on\n// exactly one sale, authorize the sale on its *request* but consume the\n// approval when the sale *fills* (its response), and guard with `since`:\n//\n//   permit iff  there was a matching approval in the last hour\n//               AND no matching sale has filled since that approval.\n//\n// The negated-left `since` idiom (`!X since within W Y`) means \"no X since Y\".\n// It must key off the sale's RESPONSE, not its request: the temporal condition\n// is evaluated at the current request's own timepoint, so a `!SellShares::request`\n// guard would be tripped by the very sale being decided and deny even the first\n// one. The fill (response) is a distinct event, so it can't self-trip.\npermit ( principal, action == Automation::Action::\"SellShares\", resource )\nwhen temporal {\n  !Automation::Action::\"SellShares\"::response{\n    input.stock:  context.input.stock,\n    input.shares: context.input.shares\n  }\n  since within 1h\n  Automation::Action::\"ApproveSale\"::response{\n    input.stock:     context.input.stock,\n    input.shares:    context.input.shares,\n    output.approved: true\n  }\n};",
+    "events": [
+      {
+        "action": "Automation::Action::ApproveSale",
+        "kind": "response",
+        "timestamp": 10,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "100"
+        },
+        "output": {
+          "approved": "true"
+        }
+      },
+      {
+        "action": "Automation::Action::SellShares",
+        "kind": "request",
+        "timestamp": 20,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "100"
+        }
+      },
+      {
+        "action": "Automation::Action::SellShares",
+        "kind": "response",
+        "timestamp": 21,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "100"
+        },
+        "output": {
+          "filled": "true"
+        }
+      },
+      {
+        "action": "Automation::Action::SellShares",
+        "kind": "request",
+        "timestamp": 30,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "100"
+        }
+      },
+      {
+        "action": "Automation::Action::ApproveSale",
+        "kind": "response",
+        "timestamp": 40,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "100"
+        },
+        "output": {
+          "approved": "true"
+        }
+      },
+      {
+        "action": "Automation::Action::SellShares",
+        "kind": "request",
+        "timestamp": 50,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "100"
+        }
+      },
+      {
+        "action": "Automation::Action::SellShares",
+        "kind": "response",
+        "timestamp": 51,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "100"
+        },
+        "output": {
+          "filled": "true"
+        }
+      }
+    ],
+    "expected": [
+      "observed",
+      "allow",
+      "observed",
+      "deny",
+      "observed",
+      "allow",
+      "observed"
+    ]
+  },
+  {
+    "id": "small-and-approved",
+    "name": "Small and approved",
+    "group": "Temporal policy patterns",
+    "blurb": "Mixing clauses: a sale must be BOTH small (a plain Cedar check) AND recently approved (temporal), combined inline with &&.",
+    "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
+    "policy": "// A sale must be small (point-in-time) AND recently approved (temporal).\npermit ( principal, action == Automation::Action::\"SellShares\", resource )\nwhen {\n  context.input.shares <= 100\n  && temporal {\n    formerly within 1h Automation::Action::\"ApproveSale\"::response{\n      input.stock:     context.input.stock,\n      input.shares:    context.input.shares,\n      output.approved: true\n    }\n  }\n};",
+    "events": [
+      {
+        "action": "Automation::Action::SellShares",
+        "kind": "request",
+        "timestamp": 0,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "50"
+        }
+      },
+      {
+        "action": "Automation::Action::ApproveSale",
+        "kind": "response",
+        "timestamp": 60,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "50"
+        },
+        "output": {
+          "approved": "true"
+        }
+      },
+      {
+        "action": "Automation::Action::SellShares",
+        "kind": "request",
+        "timestamp": 120,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "50"
+        }
+      },
+      {
+        "action": "Automation::Action::ApproveSale",
+        "kind": "response",
+        "timestamp": 180,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "500"
+        },
+        "output": {
+          "approved": "true"
+        }
+      },
+      {
+        "action": "Automation::Action::SellShares",
+        "kind": "request",
+        "timestamp": 240,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "stock": "ACME",
+          "shares": "500"
+        }
+      }
+    ],
+    "expected": [
+      "deny",
+      "observed",
+      "allow",
+      "observed",
+      "deny"
+    ]
+  },
+  {
+    "id": "rate-limit",
+    "name": "Rate limit (count)",
+    "group": "Temporal policy patterns",
+    "blurb": "count_within: forbid a transfer once five have already gone out in the last hour. A baseline permit lets under-limit transfers through.",
+    "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
+    "policy": "// Baseline: transfers are allowed …\npermit ( principal, action == Automation::Action::\"Transfer\", resource );\n\n// … but forbid a transfer once five have already gone out in the last hour.\nforbid ( principal, action == Automation::Action::\"Transfer\", resource )\nwhen temporal {\n  count_within(1h, Automation::Action::\"Transfer\"::request{ input.amount: _ }) > 5\n};",
+    "events": [
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 0,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "20",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 60,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "20",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 120,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "20",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 180,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "20",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 240,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "20",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 300,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "20",
+          "user": "bob"
+        }
+      }
+    ],
+    "expected": [
+      "allow",
+      "allow",
+      "allow",
+      "allow",
+      "allow",
+      "deny"
+    ]
+  },
+  {
+    "id": "distinct-recipients",
+    "name": "Distinct recipients",
+    "group": "Temporal policy patterns",
+    "blurb": "count_distinct_within: at most three distinct transfer recipients in an hour. Repeats don't count; a new payee does.",
+    "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
+    "policy": "// Baseline: transfers are allowed …\npermit ( principal, action == Automation::Action::\"Transfer\", resource );\n\n// … but forbid the transfer that would make it the fourth distinct\n// recipient paid in the last hour.\nforbid ( principal, action == Automation::Action::\"Transfer\", resource )\nwhen temporal {\n  count_distinct_within(u, 1h, Automation::Action::\"Transfer\"::request{ input.user: u }) > 3\n};",
+    "events": [
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 0,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "10",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 60,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "10",
+          "user": "carol"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 120,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "10",
+          "user": "dave"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 180,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "10",
+          "user": "erin"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 240,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "10",
+          "user": "bob"
+        }
+      }
+    ],
+    "expected": [
+      "allow",
+      "allow",
+      "allow",
+      "deny",
+      "deny"
+    ]
+  },
+  {
+    "id": "spend-limit-requests",
+    "name": "Spending limit (by request)",
+    "group": "Temporal policy patterns",
+    "blurb": "sum_within over requests: no more than $5,000 transferred in the last hour. Summing requests (not responses) closes the concurrency loophole.",
+    "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
+    "policy": "// Baseline: transfers are allowed …\npermit ( principal, action == Automation::Action::\"Transfer\", resource );\n\n// … but forbid once more than $5,000 has been requested in the last\n// hour. Summing REQUESTS counts in-flight transfers, so parallel calls\n// can't slip past the cap before they settle.\nforbid ( principal, action == Automation::Action::\"Transfer\", resource )\nwhen temporal {\n  sum_within(a, 1h, Automation::Action::\"Transfer\"::request{ input.amount: a }) > 5000\n};",
+    "events": [
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 0,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 1,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 2,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "response",
+        "timestamp": 3,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "response",
+        "timestamp": 4,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 5,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      }
+    ],
+    "expected": [
+      "allow",
+      "allow",
+      "deny",
+      "observed",
+      "observed",
+      "deny"
+    ]
+  },
+  {
+    "id": "spend-limit-responses",
+    "name": "Spending limit (by response — loophole)",
+    "group": "Temporal policy patterns",
+    "blurb": "The SAME cap summed over responses instead of requests. Parallel transfers fire before any settle, so every request slips through — the bug the request-based version fixes.",
+    "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
+    "policy": "// INCORRECT rate limit: one word changed from the request-based version\n// — it sums Transfer::response instead of Transfer::request. Because it\n// only counts settled transfers, concurrent in-flight requests evade it.\npermit ( principal, action == Automation::Action::\"Transfer\", resource );\n\nforbid ( principal, action == Automation::Action::\"Transfer\", resource )\nwhen temporal {\n  sum_within(a, 1h, Automation::Action::\"Transfer\"::response{ input.amount: a }) > 5000\n};",
+    "events": [
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 0,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 1,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 2,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "response",
+        "timestamp": 3,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "response",
+        "timestamp": 4,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 5,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      }
+    ],
+    "expected": [
+      "allow",
+      "allow",
+      "allow",
+      "observed",
+      "observed",
+      "allow"
+    ]
+  },
+  {
+    "id": "anti-spike",
+    "name": "Anti-spike (bind + sum)",
+    "group": "Temporal policy patterns",
+    "blurb": "bind: a single transfer must not exceed everything already settled this hour. The window total gets a name so the current request can be compared to it.",
+    "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
+    "policy": "// Baseline: transfers are allowed …\npermit ( principal, action == Automation::Action::\"Transfer\", resource );\n\n// … but forbid a transfer larger than everything already settled in the\n// last hour, combined. bind() names the window total so the current\n// request can be compared against it.\nforbid ( principal, action == Automation::Action::\"Transfer\", resource )\nwhen temporal {\n  bind(prior,\n    sum_within(a, 1h, Automation::Action::\"Transfer\"::response{ input.amount: a }),\n    context.input.amount > prior)\n};",
+    "events": [
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "response",
+        "timestamp": 0,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "1000",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 60,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "500",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 120,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "2000",
+          "user": "bob"
+        }
+      },
+      {
+        "action": "Automation::Action::Transfer",
+        "kind": "request",
+        "timestamp": 180,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "amount": "800",
+          "user": "bob"
+        }
+      }
+    ],
+    "expected": [
+      "observed",
+      "allow",
+      "deny",
+      "allow"
+    ]
+  },
+  {
+    "id": "no-external-after-confidential",
+    "name": "Information barrier",
+    "group": "More patterns",
+    "blurb": "Ordering / one-way gate: once the agent has read a confidential document, forbid it from sending anything to an external recipient.",
+    "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
+    "policy": "// Baseline: sending externally is allowed …\npermit ( principal, action == Automation::Action::\"SendExternal\", resource );\n\n// … but once a confidential document has been read in the last 24h,\n// forbid any external send. A one-way information barrier.\nforbid ( principal, action == Automation::Action::\"SendExternal\", resource )\nwhen temporal {\n  formerly within 24h Automation::Action::\"ReadConfidential\"::response{}\n};",
+    "events": [
+      {
+        "action": "Automation::Action::SendExternal",
+        "kind": "request",
+        "timestamp": 0,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "recipient": "partner@example.com"
+        }
+      },
+      {
+        "action": "Automation::Action::ReadConfidential",
+        "kind": "response",
+        "timestamp": 60,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "doc": "roadmap"
+        }
+      },
+      {
+        "action": "Automation::Action::SendExternal",
+        "kind": "request",
+        "timestamp": 120,
+        "principal": "Automation::Agent::\"trader\"",
+        "resource": "Automation::Gateway::\"gw1\"",
+        "input": {
+          "recipient": "partner@example.com"
+        }
+      }
+    ],
+    "expected": [
+      "allow",
+      "observed",
+      "deny"
+    ]
+  }
+]

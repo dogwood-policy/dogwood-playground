@@ -1,0 +1,36 @@
+name: ci
+
+# Type-checks, runs the test suite (every bundled example against the published
+# @aws/dogwood-wasm, plus the browser-loader rewrite) and builds the site.
+# Every third-party action is pinned by commit SHA; Dependabot keeps them current.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # New advisories land against unchanged code; re-audit weekly.
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+      - run: npm audit --audit-level=moderate

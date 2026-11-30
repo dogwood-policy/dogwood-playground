@@ -12,6 +12,7 @@ import { createEditor, focusAt, replaceDoc, showProblems, spotlight } from "./ui
 import { ICONS } from "./ui/icons.ts";
 import { Insights } from "./ui/insights.ts";
 import { createPicker } from "./ui/picker.ts";
+import { ProvidersView } from "./ui/providers.ts";
 import { decodeWorkspace, encodeWorkspace, isSharedHash } from "./ui/share.ts";
 import { announcement, renderSummary } from "./ui/summary.ts";
 import { createTabs } from "./ui/tabs.ts";
@@ -38,7 +39,7 @@ const store = {
 
 // ── State ─────────────────────────────────────────────────────────────────
 
-const ws: Workspace = { schema: "", policy: "", events: [] };
+const ws: Workspace = { schema: "", policy: "", events: [], providers: null, providersFrom: null };
 let currentExample: Example | null = null;
 let dirty = false;
 let revision = 0;
@@ -114,6 +115,7 @@ function brandMark(): HTMLImageElement {
 // Editors
 const policyMount = h("div.editor-mount");
 const schemaMount = h("div.editor-mount");
+const providersView = new ProvidersView();
 const statusLeft = h("span.status-left");
 const statusRight = h("span.status-right");
 const editorTabs = createTabs(
@@ -121,10 +123,12 @@ const editorTabs = createTabs(
   [
     { id: "policy", label: "policy.dw", panel: policyMount },
     { id: "schema", label: "schema.cedarschema", panel: schemaMount },
+    { id: "providers", label: "providers.json", panel: providersView.el },
   ],
   () => {
     policyView?.requestMeasure();
     schemaView?.requestMeasure();
+    providersView.requestMeasure();
   },
 );
 const editorPanel = h("section.panel.editor-panel", { "aria-label": "Policy and schema" }, [
@@ -281,7 +285,7 @@ async function evaluate(force: boolean): Promise<void> {
   const run = autoRun || force;
   let response: EvaluateResponse | null;
   try {
-    response = await engine.evaluate({ schema: ws.schema, policy: ws.policy, events: ws.events, run });
+    response = await engine.evaluate({ schema: ws.schema, policy: ws.policy, providers: ws.providers, events: ws.events, run });
   } catch (error) {
     if (rev !== revision) return;
     showAlert("error", "The engine stopped", String((error as Error).message ?? error), true);
@@ -344,13 +348,24 @@ function paintStatus(a: Analysis): void {
         ? button(`Valid, ${warnings} warning${warnings > 1 ? "s" : ""}`, "warn")
         : h("span.status-pill.good", {}, [icon(ICONS.check), "Valid"]),
     a.ruleCount ? h("span.status-meta", {}, [`${a.ruleCount} rule${a.ruleCount > 1 ? "s" : ""}`]) : "",
+    a.providerCalls.length
+      ? h("button.status-meta.status-link", { type: "button", title: "Show the information providers", onclick: () => editorTabs.select("providers") }, [
+          `calls ${a.providerCalls.join(", ")}`,
+        ])
+      : "",
   );
   statusRight.replaceChildren(
     a.selfContained === null
       ? ""
-      : h("span.status-meta", { title: a.selfContained ? "Reproducible by plain Cedar" : "Uses temporal conditions evaluated by Dogwood's monitor" }, [
-          a.selfContained ? "pure Cedar" : "temporal",
-        ]),
+      : h(
+          "span.status-meta",
+          {
+            title: a.selfContained
+              ? "Reproducible by plain Cedar"
+              : "Needs Dogwood at authorization time, for its temporal conditions or information providers",
+          },
+          [a.selfContained ? "pure Cedar" : "needs Dogwood runtime"],
+        ),
     h("a.status-meta.status-link", { href: "./THIRD-PARTY-NOTICES.txt", target: "_blank", rel: "noopener", title: "Engine version and third-party licenses" }, [ENGINE_LABEL]),
   );
 }
@@ -399,6 +414,10 @@ function load(next: Workspace, example: Example | null): void {
   ws.schema = next.schema;
   ws.policy = next.policy;
   ws.events = next.events;
+  ws.providers = next.providers;
+  ws.providersFrom = next.providersFrom;
+  providersView.set(ws.providers);
+  editorTabs.setHidden("providers", ws.providers === null);
   currentExample = example;
   dirty = false;
   pinnedRule = null;

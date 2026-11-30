@@ -4,6 +4,9 @@
     "name": "Read after login",
     "group": "Getting started",
     "blurb": "Permit Read only if the same user logged in within the last hour. The canonical temporal look-back (formerly within).",
+    "features": [
+      "formerly"
+    ],
     "schema": "namespace Drupe {\n  type LoginInput = { user: String };\n  type ReadInput  = { user: String };\n  entity Gateway;\n  entity OAuthUser = { id: String } tags String;\n  action \"Login\" appliesTo {\n    principal: [OAuthUser], resource: [Gateway], context: { input: LoginInput }\n  };\n  action \"Read\" appliesTo {\n    principal: [OAuthUser], resource: [Gateway], context: { input: ReadInput }\n  };\n}",
     "policy": "// Permit Read only when the same user logged in within the last hour.\npermit (\n  principal,\n  action == Drupe::Action::\"Read\",\n  resource\n)\nwhen temporal {\n  formerly within 1h Drupe::Action::\"Login\"::request{ input.user: context.input.user }\n};",
     "events": [
@@ -49,6 +52,9 @@
     "name": "Transfer amount limit",
     "group": "Getting started",
     "blurb": "A plain Cedar condition with no history: permit a transfer only under $1000. Self-contained Cedar.",
+    "features": [
+      "cedar"
+    ],
     "schema": "namespace Bank {\n  type TransferInput = { amount: Long };\n  entity Account;\n  entity User;\n  action \"Transfer\" appliesTo {\n    principal: [User], resource: [Account], context: { input: TransferInput }\n  };\n}",
     "policy": "// No history needed — a single point-in-time condition.\npermit (\n  principal,\n  action == Bank::Action::\"Transfer\",\n  resource\n)\nwhen { context.input.amount < 1000 };",
     "events": [
@@ -83,6 +89,10 @@
     "name": "Approve before you sell",
     "group": "Temporal policy patterns",
     "blurb": "formerly: permit a sale only if approval for the same stock and amount came back granted within the last hour.",
+    "features": [
+      "formerly",
+      "responses"
+    ],
     "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
     "policy": "// Permit a sale only if approval for the same amount of the same\n// stock came back granted within the last hour.\npermit ( principal, action == Automation::Action::\"SellShares\", resource )\nwhen temporal {\n  formerly within 1h Automation::Action::\"ApproveSale\"::response{\n    input.stock:     context.input.stock,\n    input.shares:    context.input.shares,\n    output.approved: true\n  }\n};",
     "events": [
@@ -146,6 +156,10 @@
     "name": "One sell per approve",
     "group": "Temporal policy patterns",
     "blurb": "since (negated left): each approval is good for exactly ONE sale. The sale is authorized on its request, but the approval is consumed when the sale fills (its response) — so a second sale needs a fresh approval. Contrast with 'Approve before you sell', where one approval lets every sale through for an hour.",
+    "features": [
+      "since",
+      "responses"
+    ],
     "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type SellOutput    = { filled: Bool };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput, output?: SellOutput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
     "policy": "// One sell per approve.\n//\n// 'Approve before you sell' uses `formerly`, which is existential: a single\n// approval lets EVERY sale through for the next hour. To spend an approval on\n// exactly one sale, authorize the sale on its *request* but consume the\n// approval when the sale *fills* (its response), and guard with `since`:\n//\n//   permit iff  there was a matching approval in the last hour\n//               AND no matching sale has filled since that approval.\n//\n// The negated-left `since` idiom (`!X since within W Y`) means \"no X since Y\".\n// It must key off the sale's RESPONSE, not its request: the temporal condition\n// is evaluated at the current request's own timepoint, so a `!SellShares::request`\n// guard would be tripped by the very sale being decided and deny even the first\n// one. The fill (response) is a distinct event, so it can't self-trip.\npermit ( principal, action == Automation::Action::\"SellShares\", resource )\nwhen temporal {\n  !Automation::Action::\"SellShares\"::response{\n    input.stock:  context.input.stock,\n    input.shares: context.input.shares\n  }\n  since within 1h\n  Automation::Action::\"ApproveSale\"::response{\n    input.stock:     context.input.stock,\n    input.shares:    context.input.shares,\n    output.approved: true\n  }\n};",
     "events": [
@@ -254,6 +268,10 @@
     "name": "Small and approved",
     "group": "Temporal policy patterns",
     "blurb": "Mixing clauses: a sale must be BOTH small (a plain Cedar check) AND recently approved (temporal), combined inline with &&.",
+    "features": [
+      "formerly",
+      "responses"
+    ],
     "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
     "policy": "// A sale must be small (point-in-time) AND recently approved (temporal).\npermit ( principal, action == Automation::Action::\"SellShares\", resource )\nwhen {\n  context.input.shares <= 100\n  && temporal {\n    formerly within 1h Automation::Action::\"ApproveSale\"::response{\n      input.stock:     context.input.stock,\n      input.shares:    context.input.shares,\n      output.approved: true\n    }\n  }\n};",
     "events": [
@@ -332,6 +350,9 @@
     "name": "Rate limit (count)",
     "group": "Temporal policy patterns",
     "blurb": "count_within: forbid a transfer once five have already gone out in the last hour. A baseline permit lets under-limit transfers through.",
+    "features": [
+      "aggregation"
+    ],
     "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
     "policy": "// Baseline: transfers are allowed …\npermit ( principal, action == Automation::Action::\"Transfer\", resource );\n\n// … but forbid a transfer once five have already gone out in the last hour.\nforbid ( principal, action == Automation::Action::\"Transfer\", resource )\nwhen temporal {\n  count_within(1h, Automation::Action::\"Transfer\"::request{ input.amount: _ }) > 5\n};",
     "events": [
@@ -416,6 +437,9 @@
     "name": "Distinct recipients",
     "group": "Temporal policy patterns",
     "blurb": "count_distinct_within: at most three distinct transfer recipients in an hour. Repeats don't count; a new payee does.",
+    "features": [
+      "aggregation"
+    ],
     "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
     "policy": "// Baseline: transfers are allowed …\npermit ( principal, action == Automation::Action::\"Transfer\", resource );\n\n// … but forbid the transfer that would make it the fourth distinct\n// recipient paid in the last hour.\nforbid ( principal, action == Automation::Action::\"Transfer\", resource )\nwhen temporal {\n  count_distinct_within(u, 1h, Automation::Action::\"Transfer\"::request{ input.user: u }) > 3\n};",
     "events": [
@@ -488,6 +512,9 @@
     "name": "Spending limit (by request)",
     "group": "Temporal policy patterns",
     "blurb": "sum_within over requests: no more than $5,000 transferred in the last hour. Summing requests (not responses) closes the concurrency loophole.",
+    "features": [
+      "aggregation"
+    ],
     "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
     "policy": "// Baseline: transfers are allowed …\npermit ( principal, action == Automation::Action::\"Transfer\", resource );\n\n// … but forbid once more than $5,000 has been requested in the last\n// hour. Summing REQUESTS counts in-flight transfers, so parallel calls\n// can't slip past the cap before they settle.\nforbid ( principal, action == Automation::Action::\"Transfer\", resource )\nwhen temporal {\n  sum_within(a, 1h, Automation::Action::\"Transfer\"::request{ input.amount: a }) > 5000\n};",
     "events": [
@@ -572,6 +599,10 @@
     "name": "Spending limit (by response — loophole)",
     "group": "Temporal policy patterns",
     "blurb": "The SAME cap summed over responses instead of requests. Parallel transfers fire before any settle, so every request slips through — the bug the request-based version fixes.",
+    "features": [
+      "aggregation",
+      "responses"
+    ],
     "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
     "policy": "// INCORRECT rate limit: one word changed from the request-based version\n// — it sums Transfer::response instead of Transfer::request. Because it\n// only counts settled transfers, concurrent in-flight requests evade it.\npermit ( principal, action == Automation::Action::\"Transfer\", resource );\n\nforbid ( principal, action == Automation::Action::\"Transfer\", resource )\nwhen temporal {\n  sum_within(a, 1h, Automation::Action::\"Transfer\"::response{ input.amount: a }) > 5000\n};",
     "events": [
@@ -656,6 +687,11 @@
     "name": "Anti-spike (bind + sum)",
     "group": "Temporal policy patterns",
     "blurb": "bind: a single transfer must not exceed everything already settled this hour. The window total gets a name so the current request can be compared to it.",
+    "features": [
+      "aggregation",
+      "bind",
+      "responses"
+    ],
     "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
     "policy": "// Baseline: transfers are allowed …\npermit ( principal, action == Automation::Action::\"Transfer\", resource );\n\n// … but forbid a transfer larger than everything already settled in the\n// last hour, combined. bind() names the window total so the current\n// request can be compared against it.\nforbid ( principal, action == Automation::Action::\"Transfer\", resource )\nwhen temporal {\n  bind(prior,\n    sum_within(a, 1h, Automation::Action::\"Transfer\"::response{ input.amount: a }),\n    context.input.amount > prior)\n};",
     "events": [
@@ -716,6 +752,10 @@
     "name": "Information barrier",
     "group": "More patterns",
     "blurb": "Ordering / one-way gate: once the agent has read a confidential document, forbid it from sending anything to an external recipient.",
+    "features": [
+      "formerly",
+      "responses"
+    ],
     "schema": "namespace Automation {\n  type SellInput     = { stock: String, shares: Long };\n  type ApproveInput  = { stock: String, shares: Long };\n  type ApproveOutput = { approved: Bool };\n  type TransferInput = { amount: Long, user: String };\n  type ReadInput     = { doc: String };\n  type ExternalInput = { recipient: String };\n  entity Gateway;\n  entity Agent;\n  action \"ApproveSale\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ApproveInput, output: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: SellInput }\n  };\n  action \"Transfer\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: TransferInput }\n  };\n  action \"ReadConfidential\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ReadInput }\n  };\n  action \"SendExternal\" appliesTo {\n    principal: [Agent], resource: [Gateway],\n    context: { input: ExternalInput }\n  };\n}",
     "policy": "// Baseline: sending externally is allowed …\npermit ( principal, action == Automation::Action::\"SendExternal\", resource );\n\n// … but once a confidential document has been read in the last 24h,\n// forbid any external send. A one-way information barrier.\nforbid ( principal, action == Automation::Action::\"SendExternal\", resource )\nwhen temporal {\n  formerly within 24h Automation::Action::\"ReadConfidential\"::response{}\n};",
     "events": [
@@ -753,6 +793,304 @@
     "expected": [
       "allow",
       "observed",
+      "deny"
+    ]
+  },
+  {
+    "id": "provider-threat-scan",
+    "name": "Threat scan (provider enum)",
+    "group": "Information providers",
+    "features": [
+      "providers",
+      "enums"
+    ],
+    "blurb": "A vendor scanner (an information provider) rates each document LOW to CRITICAL. Forbid HIGH and CRITICAL; an unknown severity fails closed.",
+    "schema": "namespace Drupe {\n  type ReadInput = { document: String };\n  entity Gateway;\n  entity OAuthUser;\n  action \"Read\" appliesTo {\n    principal: [OAuthUser],\n    resource: [Gateway],\n    context: { input: ReadInput }\n  };\n}",
+    "policy": "// Vendor::ThreatScan is an information provider: code that runs at\n// authorization time and returns a typed record (see the providers tab).\n// Its `severity` is the enum Vendor::Severity, so a typo such as\n// Vendor::Severity::\"HIHG\" is a validation error, and a value the vendor\n// returns outside the enum denies the request instead of slipping through.\n@id(\"permit_read\")\npermit (principal, action == Drupe::Action::\"Read\", resource);\n\n// Block high and critical threats. `Vendor::Severity::\"HIGH\"` is checked\n// against the declared values: a typo such as \"HIHG\" is a validation error.\n@id(\"forbid_severe\")\nforbid (principal, action == Drupe::Action::\"Read\", resource)\nwhen {\n    Vendor::ThreatScan(context.input.document).severity\n        in [Vendor::Severity::\"HIGH\", Vendor::Severity::\"CRITICAL\"]\n};",
+    "providers": {
+      "entityTypes": {
+        "Vendor::Severity": {
+          "enum": [
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "CRITICAL"
+          ]
+        }
+      },
+      "availableProviders": {
+        "Vendor::ThreatScan": {
+          "argumentTypes": [
+            {
+              "paramType": "string"
+            }
+          ],
+          "outputType": {
+            "paramType": "record",
+            "fields": {
+              "severity": {
+                "paramType": "entity",
+                "entityType": "Vendor::Severity"
+              }
+            },
+            "required": [
+              "severity"
+            ]
+          },
+          "implementation": {
+            "kind": "rhai",
+            "script": "// Vendor::ThreatScan(text) -> { severity: Vendor::Severity }.\n// Returns the bare enum id; Dogwood converts it to the enum entity and denies\n// the request if the id isn't one of the declared values.\nfn evaluate(text) {\n    // A provider may be evaluated for ANY decision event, so the argument may\n    // be absent (unit). Return the most restrictive value.\n    if type_of(text) == \"()\" { return #{ severity: \"CRITICAL\" }; }\n    let t = to_lower(text);\n    if t.contains(\"ransomware\") { #{ severity: \"CRITICAL\" } }\n    else if t.contains(\"malware\") { #{ severity: \"HIGH\" } }\n    else if t.contains(\"scan\") { #{ severity: \"MEDIUM\" } }\n    else if t.contains(\"garbled\") { #{ severity: \"SEVERE\" } }   // not a declared value\n    else { #{ severity: \"LOW\" } }\n}\n"
+          }
+        }
+      }
+    },
+    "events": [
+      {
+        "action": "Drupe::Action::Read",
+        "kind": "request",
+        "timestamp": 0,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "document": "hello"
+        }
+      },
+      {
+        "action": "Drupe::Action::Read",
+        "kind": "request",
+        "timestamp": 10,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "document": "port scan"
+        }
+      },
+      {
+        "action": "Drupe::Action::Read",
+        "kind": "request",
+        "timestamp": 20,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "document": "malware here"
+        }
+      },
+      {
+        "action": "Drupe::Action::Read",
+        "kind": "request",
+        "timestamp": 30,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "document": "ransomware"
+        }
+      },
+      {
+        "action": "Drupe::Action::Read",
+        "kind": "request",
+        "timestamp": 40,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "document": "garbled"
+        }
+      }
+    ],
+    "expected": [
+      "allow",
+      "allow",
+      "deny",
+      "deny",
+      "deny"
+    ],
+    "expectedErrors": [
+      4
+    ]
+  },
+  {
+    "id": "provider-risk-score",
+    "name": "Risk score (provider decimal)",
+    "group": "Information providers",
+    "features": [
+      "providers"
+    ],
+    "blurb": "A content-risk provider returns a decimal score; permit only below 0.5, compared with Cedar's decimal method lessThan.",
+    "schema": "namespace Drupe {\n  type ReadInput = {\n    document: String\n  };\n\n  entity Gateway;\n\n  entity OAuthUser = {\n    id: String\n  } tags String;\n\n  action \"Read\" appliesTo {\n    principal: [OAuthUser],\n    resource: [Gateway],\n    context: {\n      input: ReadInput\n    }\n  };\n}",
+    "policy": "// Permit Read only when the content-risk score is below 0.5, as decided by the\n// Content::Risk provider. The output is a Cedar decimal, so the comparison uses\n// the decimal extension method .lessThan(decimal(\"...\")) rather than <.\n@id(\"read_low_risk\")\npermit (\n    principal,\n    action == Drupe::Action::\"Read\",\n    resource\n)\nwhen {\n    Content::Risk(context.input.document).severityScore.lessThan(decimal(\"0.5\"))\n};",
+    "providers": {
+      "availableProviders": {
+        "Content::Risk": {
+          "argumentTypes": [
+            {
+              "paramType": "string"
+            }
+          ],
+          "outputType": {
+            "paramType": "record",
+            "fields": {
+              "severityScore": {
+                "paramType": "decimal"
+              }
+            },
+            "required": [
+              "severityScore"
+            ]
+          },
+          "implementation": {
+            "kind": "rhai",
+            "script": "fn evaluate(text) {\n    // Defensive per the provider contract: a provider may be evaluated\n    // for ANY decision event, so any argument may be absent (unit).\n    // Return a conforming sentinel instead of erroring (errors are UB).\n    if type_of(text) == \"()\" {\n        return #{ severityScore: parse_decimal(\"-1.0\") };\n    }\n\n    let score = if text == \"safe\" {\n        parse_decimal(\"0.10\")\n    } else if text == \"spam\" {\n        parse_decimal(\"0.80\")\n    } else {\n        parse_decimal(\"0.50\")\n    };\n    #{ severityScore: score }\n}\n"
+          }
+        }
+      }
+    },
+    "events": [
+      {
+        "action": "Drupe::Action::Read",
+        "kind": "request",
+        "timestamp": 0,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "document": "safe"
+        }
+      },
+      {
+        "action": "Drupe::Action::Read",
+        "kind": "request",
+        "timestamp": 10,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "document": "spam"
+        }
+      },
+      {
+        "action": "Drupe::Action::Read",
+        "kind": "request",
+        "timestamp": 20,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "document": "other"
+        }
+      }
+    ],
+    "expected": [
+      "allow",
+      "deny",
+      "deny"
+    ]
+  },
+  {
+    "id": "provider-valid-ticker",
+    "name": "Approved and valid ticker",
+    "group": "Information providers",
+    "features": [
+      "providers",
+      "guardrails",
+      "formerly",
+      "responses"
+    ],
+    "blurb": "Temporal and provider conditions on one rule: a matching approval in the last hour, and a ticker that the Strings::Matches provider accepts.",
+    "schema": "namespace Drupe {\n  type StockInput     = { stock: String, shares: Long };\n  type ApproveOutput  = { approved: Bool };\n  entity Gateway;\n  entity OAuthUser;\n  action \"ApproveSale\" appliesTo {\n    principal: [OAuthUser], resource: [Gateway],\n    context: { input: StockInput, output?: ApproveOutput }\n  };\n  action \"SellShares\" appliesTo {\n    principal: [OAuthUser], resource: [Gateway],\n    context: { input: StockInput }\n  };\n}",
+    "policy": "// Combined clauses on one rule: a `temporal` marker clause (a matching\n// ApproveSale for the same stock must precede this sell within the last hour)\n// AND a `guardrails` provider check (the ticker matches an uppercase regex).\n// The guardrails tag is sugar for a bare when; Strings::Matches is a provider.\n@id(\"sell_after_approval_valid_ticker\")\npermit ( principal, action == Drupe::Action::\"SellShares\", resource )\nwhen temporal {\n    formerly within 1h Drupe::Action::\"ApproveSale\"::response{ input.stock: context.input.stock }\n}\nwhen guardrails {\n    Strings::Matches(context.input.stock, \"^[A-Z]+$\").matched == true\n};",
+    "providers": {
+      "availableProviders": {
+        "Strings::Matches": {
+          "argumentTypes": [
+            {
+              "paramType": "string"
+            },
+            {
+              "paramType": "string"
+            }
+          ],
+          "outputType": {
+            "paramType": "record",
+            "fields": {
+              "matched": {
+                "paramType": "bool"
+              }
+            },
+            "required": [
+              "matched"
+            ]
+          },
+          "implementation": {
+            "kind": "rhai",
+            "script": "fn evaluate(text, pattern) {\n    // Defensive per the provider contract: a provider may be evaluated\n    // for ANY decision event, so any argument may be absent (unit).\n    // Return a conforming sentinel instead of erroring (errors are UB).\n    if type_of(text) == \"()\" || type_of(pattern) == \"()\" {\n        return #{ matched: false };\n    }\n\n    #{ matched: regex_is_match(pattern, text) }\n}\n"
+          }
+        }
+      }
+    },
+    "events": [
+      {
+        "action": "Drupe::Action::ApproveSale",
+        "kind": "response",
+        "timestamp": 50,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "stock": "AMZN",
+          "shares": "5"
+        },
+        "output": {
+          "approved": "true"
+        }
+      },
+      {
+        "action": "Drupe::Action::SellShares",
+        "kind": "request",
+        "timestamp": 100,
+        "principal": "Drupe::OAuthUser::\"alice\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "stock": "AMZN",
+          "shares": "5"
+        }
+      },
+      {
+        "action": "Drupe::Action::ApproveSale",
+        "kind": "response",
+        "timestamp": 250,
+        "principal": "Drupe::OAuthUser::\"bob\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "stock": "goog",
+          "shares": "3"
+        },
+        "output": {
+          "approved": "true"
+        }
+      },
+      {
+        "action": "Drupe::Action::SellShares",
+        "kind": "request",
+        "timestamp": 300,
+        "principal": "Drupe::OAuthUser::\"bob\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "stock": "goog",
+          "shares": "3"
+        }
+      },
+      {
+        "action": "Drupe::Action::SellShares",
+        "kind": "request",
+        "timestamp": 5000,
+        "principal": "Drupe::OAuthUser::\"carol\"",
+        "resource": "Drupe::Gateway::\"gw1\"",
+        "input": {
+          "stock": "MSFT",
+          "shares": "2"
+        }
+      }
+    ],
+    "expected": [
+      "observed",
+      "allow",
+      "observed",
+      "deny",
       "deny"
     ]
   }

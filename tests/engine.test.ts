@@ -18,14 +18,15 @@ import {
   toValue,
   type DogwoodModule,
 } from "../src/engine/core.ts";
-import { EXAMPLES, workspaceFor } from "../src/examples/index.ts";
+import { EXAMPLES, FEATURES, workspaceFor } from "../src/examples/index.ts";
+import { decodeWorkspace, encodeWorkspace } from "../src/ui/share.ts";
 
 const dw = createRequire(import.meta.url)("@aws/dogwood-wasm") as DogwoodModule;
 
 for (const example of EXAMPLES) {
   test(`example ${example.id} produces its expected verdicts`, () => {
     const ws = workspaceFor(example);
-    const analysis = analyze(dw, ws.schema, ws.policy);
+    const analysis = analyze(dw, ws.schema, ws.policy, ws.providers);
     assert.deepEqual(
       analysis.problems.filter((p) => p.severity === "error"),
       [],
@@ -35,15 +36,36 @@ for (const example of EXAMPLES) {
     assert.equal(analysis.rules.length, analysis.ruleCount, "one explanation per rule");
     for (const ev of ws.events) assert.ok(analysis.actions.includes(ev.action), `declared action ${ev.action}`);
 
-    const run = runTrace(dw, ws.schema, ws.policy, ws.events, analysis.shapes);
+    const run = runTrace(dw, ws.schema, ws.policy, ws.events, analysis.shapes, ws.providers);
     assert.deepEqual(
       run.outcomes.map((o) => o.outcome),
       example.expected,
     );
-    for (const o of run.outcomes) {
-      assert.deepEqual(o.errors, [], "no evaluation errors in a bundled example");
+    run.outcomes.forEach((o, i) => {
+      if (example.expectedErrors?.includes(i)) {
+        assert.equal(o.outcome, "deny", "an evaluation error fails closed");
+        assert.ok(o.errors.length > 0, `event ${i} carries the expected evaluation error`);
+      } else {
+        assert.deepEqual(o.errors, [], `no evaluation errors on event ${i}`);
+      }
       for (const r of o.rules) assert.ok(r >= 0 && r < analysis.ruleCount, "determining rule index in range");
-    }
+    });
+  });
+
+  test(`example ${example.id} is tagged with the features it uses`, () => {
+    const ws = workspaceFor(example);
+    const parse = dw.checkParse(ws.policy, null, ws.providers);
+    const usesProviders = parse.policies.some((p) => p.provider_invocations.length > 0);
+    const usesTemporal = parse.policies.some((p) => p.uses_temporal);
+    assert.equal(example.features.includes("providers"), usesProviders, "providers tag");
+    assert.equal(Boolean(example.providers), usesProviders, "bundles providers iff it calls them");
+    assert.equal(example.features.includes("cedar"), !usesTemporal && !usesProviders, "Plain Cedar tag");
+    const temporal = ["formerly", "since", "aggregation", "bind"] as const;
+    assert.equal(temporal.some((f) => example.features.includes(f)), usesTemporal, "temporal feature tags");
+    for (const f of example.features) assert.ok(f in FEATURES, `known feature ${f}`);
+    if (example.features.includes("guardrails")) assert.match(ws.policy, /when\s+guardrails\s*\{/);
+    if (example.features.includes("enums")) assert.ok("entityTypes" in (example.providers ?? {}));
+    if (ws.providers) assert.equal(dw.checkProviders(ws.providers).ok, true);
   });
 }
 
@@ -162,4 +184,52 @@ test("one mistake reported once per action is merged into one problem", () => {
   const errors = analysis.problems.filter((p) => p.severity === "error");
   assert.equal(errors.length, 1);
   assert.ok((errors[0].similar ?? 1) > 1);
+});
+
+test("@id-annotated rules are labelled by their id", () => {
+  const ex = EXAMPLES.find((e) => e.id === "provider-threat-scan")!;
+  const analysis = analyze(dw, ex.schema, ex.policy, workspaceFor(ex).providers);
+  assert.deepEqual(analysis.rules.map((r) => r.label), ["permit_read", "forbid_severe"]);
+  assert.match(analysis.rules[1].text, /^FORBID .*\n.*Vendor::ThreatScan/s);
+  assert.deepEqual(analysis.providerCalls, ["Vendor::ThreatScan"]);
+});
+
+test("calling a provider the workspace does not declare is an error with guidance", () => {
+  const ex = EXAMPLES.find((e) => e.id === "transfer-limit")!;
+  const policy = ex.policy.replace("context.input.amount < 1000", 'Strings::Matches(context.input.user, "^a").matched');
+  const analysis = analyze(dw, ex.schema, policy, null);
+  assert.equal(analysis.valid, false);
+  assert.ok(analysis.problems.some((p) => p.severity === "error" && /provider/.test(`${p.message} ${p.help}`)));
+});
+
+test("share links name the example whose providers they use, never carry provider code", async () => {
+  const ex = EXAMPLES.find((e) => e.id === "provider-threat-scan")!;
+  const ws = workspaceFor(ex);
+  const hash = await encodeWorkspace(ws);
+  const inflated = await new Response(
+    new Blob([Buffer.from(hash.slice(2).replace(/-/g, "+").replace(/_/g, "/"), "base64")]).stream().pipeThrough(new DecompressionStream("deflate-raw")),
+  ).text();
+  assert.doesNotMatch(inflated, /evaluate|availableProviders/);
+  assert.equal(JSON.parse(inflated).providers, ex.id);
+  const back = await decodeWorkspace(`#${hash}`);
+  assert.equal(back.providers, ws.providers);
+  assert.equal(back.providersFrom, ex.id);
+});
+
+test("a share link cannot smuggle in its own providers", async () => {
+  const encode = async (payload: unknown) => {
+    const bytes = await new Response(
+      new Blob([JSON.stringify(payload)]).stream().pipeThrough(new CompressionStream("deflate-raw")),
+    ).arrayBuffer();
+    return `#s=${Buffer.from(bytes).toString("base64url")}`;
+  };
+  const ex = EXAMPLES[0];
+  const base = { v: 1, schema: ex.schema, policy: ex.policy, events: [] };
+  // Provider declarations in the link are rejected outright...
+  await assert.rejects(decodeWorkspace(await encode({ ...base, providers: ex })));
+  await assert.rejects(decodeWorkspace(await encode({ ...base, providers: "no-such-example" })));
+  await assert.rejects(decodeWorkspace(await encode({ ...base, providers: "transfer-limit" })));
+  // ...and unknown fields are ignored.
+  const ws = await decodeWorkspace(await encode({ ...base, availableProviders: { "X::Y": {} } }));
+  assert.equal(ws.providers, null);
 });

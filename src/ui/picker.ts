@@ -6,7 +6,7 @@
 
 import { h, icon } from "./dom.ts";
 import { ICONS } from "./icons.ts";
-import { groupedExamples, type Example } from "../examples/index.ts";
+import { EXAMPLES, FEATURES, groupedExamples, type Example, type FeatureId } from "../examples/index.ts";
 
 export interface Picker {
   el: HTMLElement;
@@ -28,9 +28,34 @@ export function createPicker(onSelect: (example: Example) => void): Picker {
     spellcheck: "false",
   });
   const list = h("div.picker-list", { role: "listbox", "aria-label": "Example scenarios" });
+
+  // Feature filter: one language feature at a time (or all).
+  let feature: FeatureId | null = null;
+  const used = (Object.keys(FEATURES) as FeatureId[]).filter((f) => EXAMPLES.some((e) => e.features.includes(f)));
+  const chip = (f: FeatureId | null) => {
+    const count = f ? EXAMPLES.filter((e) => e.features.includes(f)).length : EXAMPLES.length;
+    return h(
+      "button.feature-chip",
+      {
+        type: "button",
+        "aria-pressed": String(f === feature),
+        title: f ? FEATURES[f].hint : "Every example",
+        dataset: { feature: f ?? "" },
+        onclick: () => {
+          feature = f;
+          for (const c of chips.children) c.setAttribute("aria-pressed", String((c as HTMLElement).dataset.feature === (f ?? "")));
+          filter();
+          search.focus();
+        },
+      },
+      [f ? FEATURES[f].label : "All", h("span.feature-count", {}, [String(count)])],
+    );
+  };
+  const chips = h("div.feature-chips", { role: "group", "aria-label": "Filter by language feature" }, [chip(null), ...used.map(chip)]);
   const empty = h("div.picker-empty", { hidden: true }, ["No example matches."]);
   const panel = h("div.picker-panel#picker-panel", { hidden: true }, [
     h("div.picker-search-wrap", {}, [icon(ICONS.search), search]),
+    chips,
     list,
     empty,
   ]);
@@ -52,7 +77,15 @@ export function createPicker(onSelect: (example: Example) => void): Picker {
           onclick: () => choose(example),
           onmousemove: () => setActive(options.findIndex((o) => o.example === example)),
         },
-        [h("div.picker-option-name", {}, [example.name]), h("div.picker-option-blurb", {}, [example.blurb])],
+        [
+          h("div.picker-option-name", {}, [example.name]),
+          h("div.picker-option-blurb", {}, [example.blurb]),
+          h(
+            "div.picker-option-tags",
+            { "aria-label": "Features" },
+            example.features.map((f) => h(`span.feature-tag.ft-${f}`, {}, [FEATURES[f].label])),
+          ),
+        ],
       );
       options.push({ el: opt, example, groupEl });
       list.append(opt);
@@ -75,8 +108,11 @@ export function createPicker(onSelect: (example: Example) => void): Picker {
   function filter(): void {
     const q = search.value.trim().toLowerCase();
     for (const o of options) {
-      const text = `${o.example.name} ${o.example.blurb} ${o.example.group}`.toLowerCase();
-      o.el.hidden = q !== "" && !q.split(/\s+/).every((w) => text.includes(w));
+      const tags = o.example.features.map((f) => FEATURES[f].label).join(" ");
+      const text = `${o.example.name} ${o.example.blurb} ${o.example.group} ${tags}`.toLowerCase();
+      o.el.hidden =
+        (feature !== null && !o.example.features.includes(feature)) ||
+        (q !== "" && !q.split(/\s+/).every((w) => text.includes(w)));
     }
     for (const g of new Set(options.map((o) => o.groupEl))) {
       g.hidden = options.every((o) => o.groupEl !== g || o.el.hidden);

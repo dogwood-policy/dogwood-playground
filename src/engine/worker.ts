@@ -23,15 +23,15 @@ const scope = self as unknown as {
 
 // Analysis depends only on (schema, policy); keep the last one so editing the
 // trace re-runs events without re-validating, re-explaining and re-lowering.
-let cached: { schema: string; policy: string; analysis: Analysis } | null = null;
+let cached: { schema: string; policy: string; providers: string | null; analysis: Analysis } | null = null;
 
-function evaluate({ schema, policy, events, run: wantRun }: EvaluateRequest): EvaluateResponse {
-  if (!cached || cached.schema !== schema || cached.policy !== policy) {
-    cached = { schema, policy, analysis: analyze(dw, schema, policy) };
+function evaluate({ schema, policy, providers, events, run: wantRun }: EvaluateRequest): EvaluateResponse {
+  if (!cached || cached.schema !== schema || cached.policy !== policy || cached.providers !== providers) {
+    cached = { schema, policy, providers, analysis: analyze(dw, schema, policy, providers) };
   }
   const analysis = cached.analysis;
   // Fail closed: a policy Dogwood did not validate is never run.
-  const run = analysis.valid && wantRun ? runTrace(dw, schema, policy, events, analysis.shapes) : null;
+  const run = analysis.valid && wantRun ? runTrace(dw, schema, policy, events, analysis.shapes, providers) : null;
   return { analysis, run };
 }
 

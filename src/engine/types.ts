@@ -33,13 +33,21 @@ export interface Workspace {
   schema: string;
   policy: string;
   events: TraceEvent[];
+  /**
+   * `providers.json` text, or null for none. Always a bundled example's
+   * declarations, never user input: the playground does not run
+   * user-written provider code (see `providersFrom`).
+   */
+  providers: string | null;
+  /** Id of the example whose providers are in use (what share links carry). */
+  providersFrom: string | null;
 }
 
 export type Severity = "error" | "warning" | "advice";
 
 /** A diagnostic located in one of the two editors (UTF-16 offsets). */
 export interface Problem {
-  source: "policy" | "schema" | "trace" | "engine";
+  source: "policy" | "schema" | "providers";
   severity: Severity;
   message: string;
   help?: string;
@@ -63,6 +71,8 @@ export interface ActionShape {
 export interface ExplainedRule {
   /** Zero-based rule index, the number `determining_rules` refers to. */
   index: number;
+  /** "Rule 3", or the rule's `@id` when it has one. */
+  label: string;
   text: string;
   /** UTF-16 span into the policy, if Dogwood reported one. */
   span?: { from: number; to: number };
@@ -73,6 +83,8 @@ export interface Analysis {
   valid: boolean;
   problems: Problem[];
   ruleCount: number;
+  /** Information providers the policy calls. */
+  providerCalls: string[];
   explainPreamble: string;
   rules: ExplainedRule[];
   cedarPolicies: string;
@@ -104,6 +116,7 @@ export interface EvaluateRequest {
   schema: string;
   policy: string;
   events: TraceEvent[];
+  providers: string | null;
   /** False to only analyse the policy (live validation without running the trace). */
   run: boolean;
 }

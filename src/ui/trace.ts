@@ -267,7 +267,7 @@ export class TraceView {
                 onblur: () => this.handlers.onRuleHover(null),
                 onclick: () => this.handlers.onRuleSelect(rule),
               },
-              [`Rule ${rule + 1}`],
+              [this.analysis?.rules.find((r) => r.index === rule)?.label ?? `Rule ${rule + 1}`],
             ),
           ),
         ]),

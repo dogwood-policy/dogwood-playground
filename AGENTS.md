@@ -25,6 +25,9 @@ upstream in `dogwood-policy/dogwood-wasm`.
   a fresh one.
 - **Untrusted input.** User and shared content is rendered as text, never as
   HTML. Share links are size-capped and shape-checked.
+- **No user-supplied code.** Information providers come only from the bundled
+  examples. They are never editable, never accepted from a share link (links
+  carry an example id) and never fetched. Keep it that way.
 - **Accessible.** Keyboard operable, visible focus, screen-reader labels and
   live announcements, `prefers-reduced-motion` respected, both themes legible.
 - **Static and private.** No backend, no analytics, no third-party requests.
@@ -38,8 +41,9 @@ upstream in `dogwood-policy/dogwood-wasm`.
 
 `npm run verify` (typecheck, tests, production build) must pass. When you change
 the engine version or examples, every bundled example must still produce its
-`expected` verdict stream. When you change UI behaviour, also check it in a
-browser (`npm run dev`), in both themes and at a narrow width.
+`expected` verdict stream, and its `features` tags must match what it uses.
+When you change UI behaviour, also check it in a browser (`npm run dev`), in
+both themes and at a narrow width.
 
 ## Change discipline
 

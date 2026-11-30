@@ -29,5 +29,6 @@ export const ICONS = {
   alert: ["M12 3 2 20h20z", "M12 10v4", "M12 17h.01"],
   search: ["M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z", "M20 20l-4-4"],
   reset: ["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 3v5h5"],
+  lock: ["M6 11h12v9H6z", "M8.5 11V8a3.5 3.5 0 0 1 7 0v3"],
   spark: ["M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"],
 } as const satisfies Record<string, readonly string[]>;

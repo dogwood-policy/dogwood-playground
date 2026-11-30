@@ -33,9 +33,15 @@ the URL fragment, which browsers do not send to the server).
   *Rejected* (events the authorizer refused and did not record, such as an
   out-of-order timestamp). Evaluation errors fail closed and are shown on the
   event. An invalid policy is never run.
-- **Examples and sharing.** Eleven scenarios, from a first temporal look-back
-  to rate limits, spending caps and information barriers. **Share** copies a
-  link to the whole workspace.
+- **Examples, by theme and by language feature.** Fourteen scenarios, from a
+  first temporal look-back to rate limits, spending caps, information barriers
+  and information providers. The picker filters them by feature (plain Cedar,
+  `formerly`, `since`, aggregations, `bind`, responses, providers, enums,
+  `guardrails`). **Share** copies a link to the whole workspace.
+- **Information providers.** The provider examples call providers (Rhai code
+  that Dogwood runs at authorization time) from the policy. You can edit the
+  policy, schema and trace around them, and see each provider's signature and
+  script in a read-only `providers.json` tab.
 - Light and dark themes, keyboard accessible, respects reduced motion, works
   on mobile.
 
@@ -58,6 +64,17 @@ Field values follow the schema's declared type when there is one (`Long`,
 `true`/`false`, integers, decimals, `Ns::Type::"id"` entity literals, or text.
 JSON (`"quoted"`, `[…]`, `{…}`) is always taken literally, for sets and records.
 
+### Why providers are read-only
+
+A provider is code. The playground runs only the declarations bundled with its
+examples (`src/examples/examples.json`), and never lets them be edited or
+loaded from elsewhere. A share link names the example whose providers it uses,
+never the providers themselves, and opening it loads that example's
+declarations. So a link cannot make someone else's browser run code that its
+author wrote. A policy can call only the providers its workspace declares,
+with arguments from the policy and the trace. Scripts run inside the engine's
+sandboxed WebAssembly worker, under the 15 s evaluation limit.
+
 ## Development
 
 Requires Node.js 22.18 or later (see `.nvmrc`). No Rust toolchain is needed:
@@ -72,6 +89,7 @@ npm run preview   # serve dist/ at http://127.0.0.1:4173
 
 `npm test` runs every bundled example through the real `@aws/dogwood-wasm`
 and compares the full verdict stream with the one it records. It also checks
+each example's feature tags against what Dogwood reports the policy uses. It also checks
 the diagnostic, span and value mapping, and executes the browser build of the
 bindings.
 
@@ -117,8 +135,9 @@ carries its own Content-Security-Policy.
   playground. Do not use it as a policy decision point.
 - The engine download is about 3 MB compressed (10 MB uncompressed).
 - Evaluations that run longer than 15 s are stopped (the worker is restarted).
-- Event schemas, information providers and macros use Dogwood's defaults.
-  Entities with attributes are not editable yet.
+- Event schemas and macros use Dogwood's defaults. Information providers are
+  limited to the bundled ones. Entities with attributes are not editable yet,
+  so providers that read entity attributes (`principal.id`) are not shown.
 
 ## Contributing, security and license
 

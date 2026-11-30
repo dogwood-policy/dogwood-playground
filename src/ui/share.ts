@@ -5,8 +5,12 @@
 // the URL fragment (`#s=…`). Fragments never reach the server, so a shared
 // policy stays between the people who exchange the link. Incoming links are
 // untrusted: size-capped while inflating and strictly shape-checked.
+//
+// Information providers are code, so a link never carries them: it names the
+// bundled example whose providers the workspace uses, and opening the link
+// loads that example's declarations. A link cannot make anyone run code.
 
-import { fromRawEvent, toRawEvent, type RawEvent } from "../examples/index.ts";
+import { exampleById, fromRawEvent, providersOf, toRawEvent, type RawEvent } from "../examples/index.ts";
 import type { Workspace } from "../engine/types.ts";
 
 const PREFIX = "s=";
@@ -18,6 +22,8 @@ interface Shared {
   schema: string;
   policy: string;
   events: RawEvent[];
+  /** Id of the bundled example whose information providers are in use. */
+  providers?: string;
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -57,6 +63,7 @@ async function pipe(bytes: Uint8Array, stream: CompressionStream | Decompression
 
 export async function encodeWorkspace(ws: Workspace): Promise<string> {
   const payload: Shared = { v: 1, schema: ws.schema, policy: ws.policy, events: ws.events.map(toRawEvent) };
+  if (ws.providersFrom) payload.providers = ws.providersFrom;
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
   return PREFIX + toBase64Url(await pipe(bytes, new CompressionStream("deflate-raw")));
 }
@@ -95,5 +102,16 @@ export async function decodeWorkspace(hash: string): Promise<Workspace> {
     throw new Error("not a playground link");
   }
   if (data.events.length > MAX_EVENTS) throw new Error("too many events");
-  return { schema: data.schema, policy: data.policy, events: data.events.map(checkEvent).map(fromRawEvent) };
+  let providers = providersOf(undefined);
+  if (data.providers !== undefined) {
+    const example = isString(data.providers) ? exampleById(data.providers) : undefined;
+    if (!example?.providers) throw new Error("unknown information providers");
+    providers = providersOf(example);
+  }
+  return {
+    schema: data.schema,
+    policy: data.policy,
+    events: data.events.map(checkEvent).map(fromRawEvent),
+    ...providers,
+  };
 }

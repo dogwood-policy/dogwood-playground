@@ -107,8 +107,13 @@ function toProblem(
 
 /** Convert a thrown Dogwood error into a problem; rethrow anything else. */
 function caught(error: unknown, source: Problem["source"], text: string): Problem {
-  if (isDogwoodError(error)) return toProblem(error.diagnostic, source, text);
-  throw error;
+  if (!isDogwoodError(error)) throw error;
+  const problem = toProblem(error.diagnostic, source, text);
+  if (/not a declared information provider/.test(problem.message) && !problem.help) {
+    problem.help =
+      "The playground only runs the information providers bundled with its examples (see the Information providers group).";
+  }
+  return problem;
 }
 
 // ── Schema-derived hints (display only) ──────────────────────────────────
@@ -187,23 +192,42 @@ export function actionShapes(schemaJson: string): Record<string, ActionShape> {
 
 // ── Explain ──────────────────────────────────────────────────────────────
 
+/**
+ * Split Dogwood's explanation text into one entry per rule. Each rule's
+ * phrase template starts with its title line (`Rule 3`, or `@id("…")` for an
+ * annotated rule), which also heads that rule's block in the text.
+ */
 function splitExplanation(
   text: string,
-  spans: ([number, number] | undefined)[],
+  rules: { template: string; span?: [number, number] }[],
   policy: string,
 ): { preamble: string; rules: ExplainedRule[] } {
-  const parts = text.split(/\n(?=Rule \d+\n)/);
-  const preamble = /^Rule \d+\n/.test(parts[0] ?? "") ? "" : (parts.shift() ?? "").trim();
   const map = byteOffsetMapper(policy);
-  const rules = parts.map((part, index) => {
-    const span = spans[index];
-    return {
-      index,
-      text: part.replace(/^Rule \d+\n/, "").trimEnd(),
-      span: span ? { from: map(span[0]), to: map(span[1]) } : undefined,
-    };
-  });
-  return { preamble, rules };
+  const titles = rules.map((r) => r.template.split("\n", 1)[0]);
+  const starts: number[] = [];
+  let from = 0;
+  for (const title of titles) {
+    const inner = text.indexOf(`\n${title}\n`, from);
+    const at = text.startsWith(`${title}\n`, from) ? from : inner < 0 ? -1 : inner + 1;
+    if (at < 0) return { preamble: "", rules: [] };
+    starts.push(at);
+    from = at + title.length;
+  }
+  const preamble = rules.length ? text.slice(0, starts[0]).trim() : text.trim();
+  return {
+    preamble,
+    rules: rules.map((rule, index) => {
+      const title = titles[index];
+      const id = /^@id\("((?:[^"\\]|\\.)*)"\)$/.exec(title);
+      const body = text.slice(starts[index] + title.length + 1, starts[index + 1] ?? text.length);
+      return {
+        index,
+        label: id ? id[1] : `Rule ${index + 1}`,
+        text: body.trim(),
+        span: rule.span ? { from: map(rule.span[0]), to: map(rule.span[1]) } : undefined,
+      };
+    }),
+  };
 }
 
 // ── Analysis ─────────────────────────────────────────────────────────────
@@ -213,12 +237,13 @@ function splitExplanation(
  * everything the UI shows about it. Never throws a DogwoodError: those become
  * problems. Anything else (a wasm trap) propagates.
  */
-export function analyze(dw: DogwoodModule, schema: string, policy: string): Analysis {
+export function analyze(dw: DogwoodModule, schema: string, policy: string, providers: string | null = null): Analysis {
   const problems: Problem[] = [];
   const analysis: Analysis = {
     valid: false,
     problems,
     ruleCount: 0,
+    providerCalls: [],
     explainPreamble: "",
     rules: [],
     cedarPolicies: "",
@@ -241,9 +266,32 @@ export function analyze(dw: DogwoodModule, schema: string, policy: string): Anal
     problems.push(caught(error, "schema", schema));
   }
 
+  if (providers !== null) {
+    try {
+      const report = dw.checkProviders(providers);
+      for (const w of report.warnings ?? []) problems.push({ source: "providers", severity: "warning", message: w, ranges: [] });
+      if (!report.ok) problems.push({ source: "providers", severity: "error", message: "invalid providers.json", ranges: [] });
+    } catch (error) {
+      problems.push(caught(error, "providers", providers));
+    }
+  }
+
   let parsed = false;
   try {
-    analysis.ruleCount = dw.checkParse(policy).policy_count;
+    const report = dw.checkParse(policy, null, providers);
+    analysis.ruleCount = report.policy_count;
+    analysis.providerCalls = [...new Set(report.policies.flatMap((p) => p.provider_invocations))].sort();
+    for (const name of new Set(report.policies.flatMap((p) => p.undeclared_providers))) {
+      problems.push({
+        source: "policy",
+        severity: "error",
+        message: `\`${name}\` is not an information provider of this workspace`,
+        help: providers === null
+          ? "This workspace has no information providers. Open an example from the Information providers group to use some."
+          : "Only the providers declared in the providers tab can be called.",
+        ranges: [],
+      });
+    }
     parsed = true;
   } catch (error) {
     problems.push(caught(error, "policy", policy));
@@ -251,7 +299,7 @@ export function analyze(dw: DogwoodModule, schema: string, policy: string): Anal
 
   if (schemaOk && parsed) {
     try {
-      const report = dw.validate(policy, schema);
+      const report = dw.validate(policy, schema, null, providers);
       for (const d of report.errors ?? []) problems.push(toProblem(d, "policy", policy));
       for (const d of report.warnings ?? []) problems.push(toProblem(d, "policy", policy));
       analysis.valid = report.passed;
@@ -262,9 +310,8 @@ export function analyze(dw: DogwoodModule, schema: string, policy: string): Anal
 
   if (parsed) {
     try {
-      const report = dw.explain(policy, schemaOk ? schema : undefined);
-      const spans = report.informalization.rules.map((r) => r.span);
-      const { preamble, rules } = splitExplanation(report.text, spans, policy);
+      const report = dw.explain(policy, schemaOk ? schema : null, null, providers);
+      const { preamble, rules } = splitExplanation(report.text, report.informalization.rules, policy);
       analysis.explainPreamble = preamble;
       analysis.rules = rules;
     } catch (error) {
@@ -275,7 +322,7 @@ export function analyze(dw: DogwoodModule, schema: string, policy: string): Anal
 
   if (analysis.valid) {
     try {
-      const art = dw.lower(policy, schema);
+      const art = dw.lower(policy, schema, null, providers);
       analysis.cedarPolicies = art.cedar_policies;
       analysis.cedarSchema = art.cedar_schema;
       analysis.selfContained = art.self_contained;
@@ -289,7 +336,7 @@ export function analyze(dw: DogwoodModule, schema: string, policy: string): Anal
   if (analysis.valid) {
     let auth: Dogwood.DogwoodAuthorizer | undefined;
     try {
-      auth = new dw.DogwoodAuthorizer(policy, schema);
+      auth = new dw.DogwoodAuthorizer(policy, schema, null, providers);
       analysis.actions = auth.actions;
       analysis.eventKinds = auth.eventKinds;
       analysis.decisionKinds = auth.decisionKinds;
@@ -478,8 +525,9 @@ export function runTrace(
   policy: string,
   events: TraceEvent[],
   shapes: Record<string, ActionShape> = {},
+  providers: string | null = null,
 ): RunResult {
-  const auth = new dw.DogwoodAuthorizer(policy, schema);
+  const auth = new dw.DogwoodAuthorizer(policy, schema, null, providers);
   try {
     const outcomes: EventOutcome[] = events.map((ev) => {
       let input: EventInput;

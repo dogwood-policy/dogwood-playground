@@ -158,7 +158,7 @@ export class Insights {
               },
               [
                 h("span.rule-head", {}, [
-                  h("span.rule-num", {}, [`Rule ${rule.index + 1}`]),
+                  h("span.rule-num", {}, [rule.label]),
                   h(`span.rule-effect.${kind}`, {}, [kind]),
                   outcomes
                     ? h("span.rule-uses", {}, [count ? `determined ${count} decision${count > 1 ? "s" : ""}` : "not used in this trace"])
@@ -186,8 +186,8 @@ export class Insights {
         ? h("span.chip.chip-good", { title: "These Cedar policies alone reproduce every decision." }, ["Pure Cedar"])
         : h(
             "span.chip.chip-info",
-            { title: "Temporal conditions are evaluated by Dogwood's monitor and fed to Cedar as context." },
-            ["Needs Dogwood monitor"],
+            { title: "Dogwood evaluates temporal conditions and information providers, and passes their results to Cedar in context." },
+            ["Needs Dogwood runtime"],
           ),
     );
   }

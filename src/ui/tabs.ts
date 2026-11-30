@@ -16,6 +16,8 @@ export interface Tabs {
   panels: HTMLElement[];
   select(id: string, focus?: boolean): void;
   selected(): string;
+  /** Show or hide a tab (a hidden selected tab falls back to the first). */
+  setHidden(id: string, hidden: boolean): void;
   /** Set a small count/marker shown after the tab label. */
   setBadge(id: string, text: string, tone?: "error" | "warning" | "neutral"): void;
 }
@@ -48,7 +50,7 @@ export function createTabs(name: string, tabs: Tab[], onSelect?: (id: string) =>
   }
 
   list.addEventListener("keydown", (e) => {
-    const ids = tabs.map((t) => t.id);
+    const ids = tabs.map((t) => t.id).filter((id) => !buttons.get(id)!.hidden);
     const i = ids.indexOf(current);
     const next =
       e.key === "ArrowRight" ? ids[(i + 1) % ids.length]
@@ -81,6 +83,12 @@ export function createTabs(name: string, tabs: Tab[], onSelect?: (id: string) =>
     panels: tabs.map((t) => t.panel),
     select,
     selected: () => current,
+    setHidden(id, hidden) {
+      const b = buttons.get(id);
+      if (!b) return;
+      b.hidden = hidden;
+      if (hidden && current === id) select(tabs[0].id);
+    },
     setBadge(id, text, tone = "neutral") {
       const b = badges.get(id);
       if (!b) return;

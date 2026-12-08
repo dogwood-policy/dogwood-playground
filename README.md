@@ -80,8 +80,9 @@ the engine comes prebuilt from npm.
 
 ```bash
 npm ci
+npx playwright-core install --only-shell chromium   # once: browser for test:e2e
 npm run dev       # http://127.0.0.1:5173
-npm run verify    # typecheck + tests + production build (dist/)
+npm run verify    # typecheck + tests + production build (dist/) + test:e2e
 npm run preview   # serve dist/ at http://127.0.0.1:4173
 ```
 
@@ -89,7 +90,16 @@ npm run preview   # serve dist/ at http://127.0.0.1:4173
 and compares the full verdict stream with the one it records. It also checks
 each example's feature tags against what Dogwood reports the policy uses. It also checks
 the diagnostic, span and value mapping, and executes the browser build of the
-bindings.
+bindings. `tests/security.test.ts` checks the security properties that need no
+browser: share links are size-capped (including decompression bombs),
+count-capped and shape-checked, an invalid policy is never run, and no source
+file turns a string into HTML.
+
+`npm run test:e2e` runs the production build in headless Chromium. It checks
+that the page enforces exactly the site's Content-Security-Policy, makes no
+request to another origin, refuses to run in another site's frame, shows
+hostile shared text as text, and stops an evaluation at the time limit and
+restarts the engine.
 
 ### Using the npm package in the browser
 
@@ -109,8 +119,8 @@ shipping a half-converted module.
 | `src/engine/worker.ts`, `client.ts` | Engine Web Worker, plus a latest-wins client with timeout and restart |
 | `src/ui/` | Editors (CodeMirror 6), trace editor, insights, picker, sharing |
 | `src/examples/examples.json` | Bundled scenarios with their expected verdicts |
-| `build-tools/` | The bindings' browser loader rewrite |
-| `tests/` | `node --test` suites |
+| `build-tools/` | The bindings' browser loader rewrite, the CSP, the smoke test of a published site |
+| `tests/`, `tests/e2e/` | `node --test` suites; end-to-end tests in headless Chromium |
 
 ### Updating Dogwood
 
@@ -122,8 +132,10 @@ right before updating its `expected` stream.
 ## Deployment
 
 `.github/workflows/pages.yml` builds and verifies the site on every push to
-`main`, publishes `dist/` to GitHub Pages and then fetches the published page
-and engine anonymously as a smoke test. The site uses relative URLs, so it
+`main`, publishes `dist/` to GitHub Pages and then smoke-tests the published
+site anonymously (`build-tools/smoke.ts`: the page, its exact
+Content-Security-Policy, the bundle and the engine). `canary.yml` runs the same
+smoke test daily. The site uses relative URLs, so it
 works under any path. Because Pages cannot set response headers, the page
 carries its own Content-Security-Policy.
 

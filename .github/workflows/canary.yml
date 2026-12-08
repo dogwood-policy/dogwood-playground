@@ -1,0 +1,40 @@
+name: canary
+
+# Daily check of the live site, as an anonymous visitor sees it: the page
+# loads with exactly the site's Content-Security-Policy, and its bundle and
+# the Dogwood engine are served (build-tools/smoke.ts). A failed run is
+# reported by GitHub's workflow-failure notifications.
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # Read the Pages site settings (URL, public or private).
+  pages: read
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Smoke-test the published site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pages=$(gh api "repos/$GITHUB_REPOSITORY/pages")
+          if [ "$(jq -r .public <<<"$pages")" != "true" ]; then
+            echo "::notice::GitHub Pages is private for this repository; skipping the anonymous smoke test."
+            exit 0
+          fi
+          node build-tools/smoke.ts "$(jq -r .html_url <<<"$pages")"

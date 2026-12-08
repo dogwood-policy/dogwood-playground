@@ -22,6 +22,8 @@ import type {
   ActionShape,
   Analysis,
   AttrShape,
+  EvaluateRequest,
+  EvaluateResponse,
   EventOutcome,
   ExplainedRule,
   Field,
@@ -553,4 +555,20 @@ export function runTrace(
   } finally {
     auth.free();
   }
+}
+
+/**
+ * Answer one request from the page: analyse the policy (unless an analysis of
+ * the same schema, policy and providers is passed in) and, if asked, run the
+ * trace. Fails closed: a policy Dogwood did not validate is never run.
+ */
+export function evaluate(
+  dw: DogwoodModule,
+  { schema, policy, providers, events, run }: EvaluateRequest,
+  analysis: Analysis = analyze(dw, schema, policy, providers),
+): EvaluateResponse {
+  return {
+    analysis,
+    run: analysis.valid && run ? runTrace(dw, schema, policy, events, analysis.shapes, providers) : null,
+  };
 }

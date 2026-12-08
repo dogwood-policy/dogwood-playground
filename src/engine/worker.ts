@@ -8,7 +8,7 @@
 // Must come first: sets up the engine URL the bindings' loader awaits.
 import "./worker-init.ts";
 import * as dwModule from "@aws/dogwood-wasm";
-import { analyze, runTrace, type DogwoodModule } from "./core.ts";
+import { analyze, evaluate, type DogwoodModule } from "./core.ts";
 import type { Analysis, EvaluateRequest, EvaluateResponse } from "./types.ts";
 
 /** The first message: where to fetch the engine's .wasm from (absolute URL). */
@@ -24,19 +24,16 @@ const scope = self as unknown as {
   addEventListener(type: "message", listener: (event: MessageEvent<WorkerInit | WorkerRequest>) => void): void;
 };
 
-
 // Analysis depends only on (schema, policy); keep the last one so editing the
 // trace re-runs events without re-validating, re-explaining and re-lowering.
 let cached: { schema: string; policy: string; providers: string | null; analysis: Analysis } | null = null;
 
-function evaluate(dw: DogwoodModule, { schema, policy, providers, events, run: wantRun }: EvaluateRequest): EvaluateResponse {
+function respond(dw: DogwoodModule, request: EvaluateRequest): EvaluateResponse {
+  const { schema, policy, providers } = request;
   if (!cached || cached.schema !== schema || cached.policy !== policy || cached.providers !== providers) {
     cached = { schema, policy, providers, analysis: analyze(dw, schema, policy, providers) };
   }
-  const analysis = cached.analysis;
-  // Fail closed: a policy Dogwood did not validate is never run.
-  const run = analysis.valid && wantRun ? runTrace(dw, schema, policy, events, analysis.shapes, providers) : null;
-  return { analysis, run };
+  return evaluate(dw, request, cached.analysis);
 }
 
 const dw: DogwoodModule = dwModule;
@@ -46,7 +43,7 @@ scope.addEventListener("message", (event: MessageEvent<WorkerInit | WorkerReques
   if ("type" in data) return; // init: consumed by worker-init.ts
   const { id, request } = data;
   try {
-    scope.postMessage({ id, ok: true, response: evaluate(dw, request) } satisfies WorkerReply);
+    scope.postMessage({ id, ok: true, response: respond(dw, request) } satisfies WorkerReply);
   } catch (error) {
     // Not a DogwoodError (those become problems or rejections in core.ts),
     // e.g. a wasm trap: the module may now be in an undefined state, so the

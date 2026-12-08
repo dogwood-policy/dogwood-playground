@@ -39,7 +39,7 @@ upstream in `dogwood-policy/dogwood-wasm`.
 
 ## Checks
 
-`npm run verify` (typecheck, tests, production build) must pass. When you change
+`npm run verify` (typecheck, tests, production build, end-to-end tests) must pass. When you change
 the engine version or examples, every bundled example must still produce its
 `expected` verdict stream, and its `features` tags must match what it uses.
 When you change UI behaviour, also check it in a browser (`npm run dev`), in

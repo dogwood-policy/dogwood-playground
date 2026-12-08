@@ -146,7 +146,6 @@ const insights = new Insights({
   onJump: (p) => jumpTo(p),
   onRuleHover: (r) => hoverRule(r),
   onRuleSelect: (r) => selectRule(r),
-  onCopy: (text, what) => void copy(text, `${what} copied`),
 });
 
 // Trace panel

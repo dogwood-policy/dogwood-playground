@@ -24,8 +24,6 @@ the URL fragment, which browsers do not send to the server).
   exact source location, with its help text, in both the policy and the schema.
 - **Explain.** Each rule as Dogwood's plain-language informalization. Hover a
   rule, or the "Rule N" chip on a verdict, to highlight it in the policy.
-- **Cedar.** The Cedar policies and schema Dogwood lowers to, and whether the
-  policy is pure Cedar or needs Dogwood's temporal monitor.
 - **Trace editor.** Actions, kinds, principals, resources and field names are
   suggested from the schema. Field values are typed from the schema's declared
   types, with a badge that flags mismatches.

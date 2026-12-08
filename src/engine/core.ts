@@ -246,8 +246,6 @@ export function analyze(dw: DogwoodModule, schema: string, policy: string, provi
     providerCalls: [],
     explainPreamble: "",
     rules: [],
-    cedarPolicies: "",
-    cedarSchema: "",
     selfContained: null,
     actions: [],
     eventKinds: [],
@@ -323,8 +321,6 @@ export function analyze(dw: DogwoodModule, schema: string, policy: string, provi
   if (analysis.valid) {
     try {
       const art = dw.lower(policy, schema, null, providers);
-      analysis.cedarPolicies = art.cedar_policies;
-      analysis.cedarSchema = art.cedar_schema;
       analysis.selfContained = art.self_contained;
       analysis.shapes = actionShapes(art.cedar_schema_json);
     } catch (error) {

@@ -1,7 +1,8 @@
 name: ci
 
 # Type-checks, runs the test suite (every bundled example against the published
-# @aws/dogwood-wasm, plus the browser-loader rewrite) and builds the site.
+# @aws/dogwood-wasm, the browser-loader rewrite and the security tests), builds
+# the site and runs the end-to-end security tests against the build.
 # Every third-party action is pinned by commit SHA; Dependabot keeps them current.
 on:
   pull_request:
@@ -32,5 +33,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # Headless Chromium for the end-to-end security tests (tests/e2e/).
+      - run: npx playwright-core install --with-deps --only-shell chromium
       - run: npm run verify
       - run: npm audit --audit-level=moderate

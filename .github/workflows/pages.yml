@@ -32,6 +32,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # Headless Chromium for the end-to-end security tests (tests/e2e/).
+      - run: npx playwright-core install --with-deps --only-shell chromium
       - run: npm run verify
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
@@ -42,6 +44,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      # Check out build-tools/smoke.ts for the smoke test.
+      contents: read
       pages: write
       id-token: write
     environment:
@@ -51,9 +55,15 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
-      # A public site must load for an anonymous client: check the page and
-      # the engine module it references. (Skipped while Pages is private,
-      # where anonymous requests are redirected to sign-in.)
+      # A public site must load for an anonymous client, with its full
+      # Content-Security-Policy (build-tools/smoke.ts). Skipped while Pages is
+      # private, where anonymous requests are redirected to sign-in.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
       - name: Smoke-test the published site
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
@@ -63,15 +73,8 @@ jobs:
             echo "::notice::GitHub Pages is private for this repository; skipping the anonymous smoke test."
             exit 0
           fi
-          base="${PAGE_URL%/}"
           for attempt in 1 2 3 4 5 6; do
-            curl -fsS "$base/" -o index.html && break
+            node build-tools/smoke.ts "$PAGE_URL" && exit 0
             sleep 10
           done
-          grep -q "<title>Dogwood Playground</title>" index.html
-          main=$(grep -o 'assets/index-[^"]*\.js' index.html | head -n1)
-          worker=$(curl -fsS "$base/$main" | grep -o 'worker-[A-Za-z0-9_-]*\.js' | head -n1)
-          wasm=$(curl -fsS "$base/assets/$worker" | grep -o 'dogwood_wasm_bg-[A-Za-z0-9_-]*\.wasm' | head -n1)
-          test -n "$wasm"
-          curl -fsSI "$base/assets/$wasm" | tee headers.txt
-          grep -qi '^content-type: application/wasm' headers.txt
+          exit 1

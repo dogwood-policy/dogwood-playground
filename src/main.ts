@@ -1,6 +1,7 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import { refuseFraming } from "./ui/frame-guard.ts";
 import "./style.css";
 import type { EditorView } from "@codemirror/view";
 import enginePackage from "@aws/dogwood-wasm/package.json" with { type: "json" };
@@ -17,6 +18,10 @@ import { decodeWorkspace, encodeWorkspace, isSharedHash } from "./ui/share.ts";
 import { announcement, renderSummary } from "./ui/summary.ts";
 import { createTabs } from "./ui/tabs.ts";
 import { TraceView } from "./ui/trace.ts";
+
+// First statement (imports above have no side effects beyond styles): do not
+// run inside another page's frame.
+if (refuseFraming()) throw new Error("the Dogwood Playground refuses to run in a frame");
 
 const REPO_URL = "https://github.com/dogwood-policy/dogwood-playground";
 const DOGWOOD_URL = "https://github.com/dogwood-policy/dogwood";
@@ -141,7 +146,6 @@ const insights = new Insights({
   onJump: (p) => jumpTo(p),
   onRuleHover: (r) => hoverRule(r),
   onRuleSelect: (r) => selectRule(r),
-  onCopy: (text, what) => void copy(text, `${what} copied`),
 });
 
 // Trace panel

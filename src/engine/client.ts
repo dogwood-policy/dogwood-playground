@@ -12,7 +12,14 @@
 //   unexpected failure also discards it. The next request starts a fresh one.
 
 import type { EvaluateRequest, EvaluateResponse } from "./types.ts";
-import type { WorkerReply, WorkerRequest } from "./worker.ts";
+import type { WorkerInit, WorkerReply, WorkerRequest } from "./worker.ts";
+// Bundled inline and started from a blob: URL, so the worker inherits the
+// page's Content-Security-Policy (see build-tools/csp.ts).
+import EngineWorker from "./worker.ts?worker&inline";
+// Emits the engine's .wasm as a hashed asset; the worker fetches it from here.
+import wasmAsset from "@aws/dogwood-wasm/dogwood_wasm_bg.wasm?url";
+
+const WASM_URL = new URL(wasmAsset, document.baseURI).href;
 
 export type EngineState = "loading" | "ready" | "busy" | "failed";
 
@@ -61,7 +68,7 @@ export class Engine {
     if (this.worker) return this.worker;
     this.ready = false;
     this.onState("loading");
-    const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module", name: "dogwood-engine" });
+    const worker = new EngineWorker({ name: "dogwood-engine" });
     worker.addEventListener("message", (e: MessageEvent<WorkerReply>) => this.onMessage(worker, e.data));
     worker.addEventListener("error", (e: ErrorEvent) => {
       e.preventDefault();
@@ -69,6 +76,7 @@ export class Engine {
     });
     worker.addEventListener("messageerror", () => this.discard(worker, "the Dogwood engine sent an unreadable reply"));
     this.worker = worker;
+    worker.postMessage({ type: "init", wasmUrl: WASM_URL } satisfies WorkerInit);
     return worker;
   }
 

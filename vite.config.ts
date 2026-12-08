@@ -5,24 +5,11 @@ import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import { dogwoodWasmBrowser } from "./build-tools/dogwood-wasm-browser.ts";
+import { CSP } from "./build-tools/csp.ts";
 
 // GitHub Pages cannot set response headers, so the production page carries its
-// own Content-Security-Policy. It is added at build time only: the dev server
-// injects inline scripts for hot reload. CodeMirror injects <style> elements,
-// hence 'unsafe-inline' for styles (no script is ever inline).
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "worker-src 'self'",
-  "connect-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join("; ");
-
+// own Content-Security-Policy (build-tools/csp.ts) as its first <meta>. It is
+// added at build time only: the dev server injects inline scripts for reload.
 function contentSecurityPolicy(): Plugin {
   return {
     name: "content-security-policy",

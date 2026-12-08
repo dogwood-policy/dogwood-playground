@@ -87,8 +87,6 @@ export interface Analysis {
   providerCalls: string[];
   explainPreamble: string;
   rules: ExplainedRule[];
-  cedarPolicies: string;
-  cedarSchema: string;
   selfContained: boolean | null;
   actions: string[];
   eventKinds: string[];

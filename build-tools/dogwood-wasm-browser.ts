@@ -9,7 +9,10 @@
 // drifting from what npm ships), this rewrites only that glue at bundle time:
 //
 //   * the synchronous `fs` read becomes an async `fetch` + compile of the very
-//     same `dogwood_wasm_bg.wasm`, emitted by Vite as a hashed asset; and
+//     same `dogwood_wasm_bg.wasm`, from the absolute URL (or promise of
+//     one) the host puts in `globalThis.__DOGWOOD_WASM_URL__` before the
+//     module runs (the worker runs from a blob: URL, so a module-relative URL
+//     cannot work); and
 //   * `exports.X = X;` lines become one ES `export { … }` statement.
 //
 // The generated binding code itself (every wasm-bindgen shim) is untouched.
@@ -30,7 +33,9 @@ const EXPORT_LINE = /^exports\.([A-Za-z_$][\w$]*) = ([A-Za-z_$][\w$]*);[ \t]*$/g
 const REQUIRED_EXPORTS = ["DogwoodAuthorizer", "validate", "explain", "lower", "checkActionSchema", "checkParse"];
 
 const BROWSER_LOADER = `const wasmModule = await (async () => {
-  const response = await fetch(__dogwoodWasmUrl);
+  const url = await globalThis.__DOGWOOD_WASM_URL__;
+  if (typeof url !== "string") throw new Error("Dogwood engine URL not configured");
+  const response = await fetch(url);
   if (!response.ok) {
     throw new Error(\`could not download the Dogwood engine (HTTP \${response.status})\`);
   }
@@ -70,11 +75,7 @@ export function toBrowserModule(source: string): string {
     }
   }
 
-  return (
-    `import __dogwoodWasmUrl from "./dogwood_wasm_bg.wasm?url";\n` +
-    code +
-    `\nexport { ${exported.join(", ")} };\n`
-  );
+  return `${code}\nexport { ${exported.join(", ")} };\n`;
 }
 
 /** Vite plugin applying {@link toBrowserModule} to the package entry. */

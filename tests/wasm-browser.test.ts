@@ -19,7 +19,7 @@ const entry = createRequire(import.meta.url).resolve("@aws/dogwood-wasm");
 test("the published glue converts to a browser ES module", async () => {
   const out = toBrowserModule(await readFile(entry, "utf8"));
   assert.doesNotMatch(out, /require\(|__dirname|^exports\./m);
-  assert.match(out, /^import __dogwoodWasmUrl from "\.\/dogwood_wasm_bg\.wasm\?url";/);
+  assert.match(out, /globalThis\.__DOGWOOD_WASM_URL__/);
   assert.match(out, /export \{[^}]*\bDogwoodAuthorizer\b[^}]*\};\s*$/);
 });
 
@@ -28,10 +28,8 @@ test("the converted module loads the wasm via fetch and evaluates", async () => 
   const wasmPath = join(dirname(entry), "dogwood_wasm_bg.wasm");
   const realFetch = globalThis.fetch;
   try {
-    const code = toBrowserModule(await readFile(entry, "utf8")).replace(
-      'import __dogwoodWasmUrl from "./dogwood_wasm_bg.wasm?url";',
-      `const __dogwoodWasmUrl = ${JSON.stringify(pathToFileURL(wasmPath).href)};`,
-    );
+    const code = toBrowserModule(await readFile(entry, "utf8"));
+    (globalThis as { __DOGWOOD_WASM_URL__?: string }).__DOGWOOD_WASM_URL__ = pathToFileURL(wasmPath).href;
     const file = join(dir, "dogwood.mjs");
     await writeFile(file, code);
     globalThis.fetch = (async (url: string | URL) => {
@@ -59,4 +57,26 @@ test("the converted module loads the wasm via fetch and evaluates", async () => 
     globalThis.fetch = realFetch;
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("the Content-Security-Policy is strict", async () => {
+  const { CSP_DIRECTIVES } = await import("../build-tools/csp.ts");
+  const map = new Map(CSP_DIRECTIVES.map(([name, ...values]) => [name, values]));
+  assert.deepEqual(map.get("default-src"), ["'none'"]);
+  assert.deepEqual(map.get("object-src"), ["'none'"]);
+  assert.deepEqual(map.get("base-uri"), ["'none'"]);
+  assert.deepEqual(map.get("form-action"), ["'none'"]);
+  assert.ok(map.has("upgrade-insecure-requests"));
+  for (const [name, ...values] of CSP_DIRECTIVES) {
+    assert.ok(!values.includes("'unsafe-eval'"), `${name}: no 'unsafe-eval'`);
+    assert.ok(!values.includes("'strict-dynamic'"), `${name}: no 'strict-dynamic'`);
+    if (name !== "style-src") assert.ok(!values.includes("'unsafe-inline'"), `${name}: 'unsafe-inline' only in style-src`);
+    for (const v of values) {
+      assert.ok(!v.includes("*"), `${name}: no wildcards`);
+      assert.ok(!/^http:/.test(v), `${name}: no plain-http sources`);
+    }
+  }
+  for (const v of map.get("script-src") ?? []) assert.ok(!["data:", "blob:"].includes(v), "script-src: no data:/blob:");
+  // Only first-party sources (no third-party domains).
+  for (const [, ...values] of CSP_DIRECTIVES) for (const v of values) assert.match(v, /^('[a-z-]+'|data:|blob:)$/);
 });

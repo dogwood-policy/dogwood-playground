@@ -131,7 +131,10 @@ right before updating its `expected` stream.
 
 ## Deployment
 
-`.github/workflows/pages.yml` builds and verifies the site on every push to
+`.github/workflows/ci.yml` runs `npm run verify` and `npm audit` on every pull
+request and push, and scans the whole git history for committed credentials
+with [gitleaks](https://github.com/gitleaks/gitleaks), pinned by version and
+SHA-256. `.github/workflows/pages.yml` builds and verifies the site on every push to
 `main`, publishes `dist/` to GitHub Pages and then smoke-tests the published
 site anonymously (`build-tools/smoke.ts`: the page, its exact
 Content-Security-Policy, the bundle and the engine). `canary.yml` runs the same

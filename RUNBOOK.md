@@ -1,8 +1,9 @@
-# Runbook: availability and abuse
+# Runbook: availability, abuse and vulnerable dependencies
 
-What to do when the playground is unavailable, throttled or abused. The site
-is static files on GitHub Pages: there is no server, state or data to protect,
-so every response below is about keeping the files reachable and correct.
+What to do when the playground is unavailable, throttled or abused, or when a
+dependency has a known vulnerability. The site is static files on GitHub
+Pages: there is no server, state or data to protect, so every response below
+is about keeping the files reachable and correct.
 
 ## Signals
 
@@ -13,6 +14,8 @@ so every response below is about keeping the files reachable and correct.
 | Email from GitHub about Pages bandwidth or usage limits | The organization's and repository's owners | Throttling (soft limit of 100 GB per month) |
 | Issue or report from a user | GitHub issues | Anything a user sees |
 | [githubstatus.com](https://www.githubstatus.com/) | Public status page | GitHub Pages incidents |
+| Dependabot alert or security pull request | GitHub notification to the repository's maintainers | A known vulnerability in a dependency in `package-lock.json` or a GitHub Action |
+| `ci` workflow failed at `npm audit` (every pull request, push and weekly) | GitHub workflow-failure notification | Same, from the npm advisory database |
 
 GitHub Pages provides no traffic metrics or alarms, so the canary and GitHub's
 usage emails are the only automated signals.
@@ -57,6 +60,40 @@ again only after a deployment. The soft limit of 100 GB per month is about
 - **A look-alike copy of the playground.** Report it to the host (GitHub:
   "Report abuse" on the repository or site) and keep linking only the
   official URL.
+
+## A dependency has a known vulnerability
+
+The deadlines are the AWS patching deadlines from the day the advisory is
+published: 30 days for Critical or High, 60 for Medium, 120 for Low.
+
+1. **Identify** the package, the vulnerable and fixed versions, and the
+   severity from the Dependabot alert or the `npm audit` output. Run
+   `npm ls <package>` to see which direct dependency pulls it in.
+2. **Decide whether it ships.** `npm ls --omit=dev <package>` shows whether it
+   is part of the site (the Dogwood engine and CodeMirror) or only of the
+   build and tests. A build-only package cannot reach visitors, but it still
+   runs in CI, so it gets the same deadline.
+3. **Assess exploitability** for the site: the shipped code runs only in the
+   visitor's browser, under the Content-Security-Policy, with no server,
+   credentials or stored data. Record the assessment in the pull request.
+4. **Fix.** Merge the Dependabot security pull request if there is one.
+   Otherwise update the package:
+   `npm install --save-exact <direct dependency>@<fixed version>`, or for a
+   transitive dependency, add an `overrides` entry in `package.json`. Run
+   `npm run verify` and `npm audit`, open a pull request and get it reviewed.
+   The merge redeploys the site; visitors get the fix on their next page load.
+5. **The Dogwood engine.** If the vulnerability is in `@aws/dogwood-wasm`,
+   fix it in `dogwood-policy/dogwood-wasm`, publish a new version, then bump
+   it here (see "Updating Dogwood" in the README).
+6. **No fix available.** Report it to the project's security reviewers before
+   the deadline, and consider removing or replacing the package. If the
+   vulnerable code is reachable from the site, consider taking the site
+   offline (disable GitHub Pages in the repository settings) until it is
+   fixed.
+7. **A vulnerable GitHub Action** is handled the same way: Dependabot
+   proposes the new commit SHA; check the release before merging. gitleaks,
+   pinned in `ci.yml`, is not updated by Dependabot: update its version and
+   SHA-256 together from the release's `checksums.txt`.
 
 ## Certificate check failed
 

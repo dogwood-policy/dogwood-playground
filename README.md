@@ -141,7 +141,9 @@ Content-Security-Policy, the bundle and the engine). `canary.yml` runs the same
 smoke test daily, and also checks the site's TLS certificate
 (`build-tools/certificate.ts`: valid for the host, TLS 1.2 or 1.3, at least 21
 days before it expires). The certificate check needs only a TLS handshake, so
-it runs even while the site requires sign-in. The site uses relative URLs, so it
+it runs even while the site requires sign-in. [RUNBOOK.md](RUNBOOK.md) says what to do when the site is
+unavailable, throttled or abused, or a dependency has a known
+vulnerability, including the fallback hosting. The site uses relative URLs, so it
 works under any path. Because Pages cannot set response headers, the page
 carries its own Content-Security-Policy.
 

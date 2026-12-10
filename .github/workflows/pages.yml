@@ -1,11 +1,22 @@
 name: pages
 
-# Builds the playground and publishes it to GitHub Pages on every push to main.
-# The site is static (HTML, JS, CSS and the Dogwood WebAssembly module) and
-# public by design: there is no backend and nothing is sent anywhere.
+# Builds the playground and publishes it to GitHub Pages when a maintainer
+# publishes a release. The site is static (HTML, JS, CSS and the Dogwood
+# WebAssembly module) and public by design: there is no backend and nothing is
+# sent anywhere.
+#
+# What is deployed is always a release:
+#   * a published release (not a pre-release) whose tag is v* and points to a
+#     commit on main, so it passed review and the required checks;
+#   * pre-releases are built and tested, but not deployed;
+#   * to redeploy an earlier release (rollback), run this workflow from its
+#     tag: `gh workflow run pages.yml --ref v1.2.3`.
+# v* tags can only be created by the dogwood-dev team and never move (tag
+# rulesets), and the github-pages environment accepts deployments from v*
+# tags only.
 on:
-  push:
-    branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -23,10 +34,40 @@ jobs:
       contents: read
       # configure-pages reads the Pages site settings.
       pages: read
+    outputs:
+      deploy: ${{ steps.release.outputs.deploy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The whole history, to check that the release is on main.
+          fetch-depth: 0
+      - name: Check the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" != "tag" ] || [[ "$TAG" != v* ]]; then
+            echo "::error::Deploy from a v* release tag, not from $REF_TYPE $TAG."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Release $TAG ($GITHUB_SHA) is not on main."
+            exit 1
+          fi
+          release=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease)
+          if [ "$(jq -r .isDraft <<<"$release")" = "true" ]; then
+            echo "::error::Release $TAG is a draft."
+            exit 1
+          fi
+          if [ "$(jq -r .isPrerelease <<<"$release")" = "true" ]; then
+            echo "::notice::$TAG is a pre-release: built and tested, not deployed."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -42,6 +83,7 @@ jobs:
 
   deploy:
     needs: build
+    if: ${{ needs.build.outputs.deploy == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       # Check out build-tools/smoke.ts for the smoke test.

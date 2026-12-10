@@ -134,8 +134,9 @@ right before updating its `expected` stream.
 `.github/workflows/ci.yml` runs `npm run verify` and `npm audit` on every pull
 request and push, and scans the whole git history for committed credentials
 with [gitleaks](https://github.com/gitleaks/gitleaks), pinned by version and
-SHA-256. `.github/workflows/pages.yml` builds and verifies the site on every push to
-`main`, publishes `dist/` to GitHub Pages and then smoke-tests the published
+SHA-256. `.github/workflows/pages.yml` deploys only releases: when a maintainer
+publishes a `v*` release from `main`, it builds and verifies the site,
+publishes `dist/` to GitHub Pages and then smoke-tests the published
 site anonymously (`build-tools/smoke.ts`: the page, its exact
 Content-Security-Policy, the bundle and the engine). `canary.yml` runs the same
 smoke test daily, and also checks the site's TLS certificate
@@ -143,7 +144,8 @@ smoke test daily, and also checks the site's TLS certificate
 days before it expires). The certificate check needs only a TLS handshake, so
 it runs even while the site requires sign-in. [RUNBOOK.md](RUNBOOK.md) says what to do when the site is
 unavailable, throttled or abused, or a dependency has a known
-vulnerability, including the fallback hosting. The site uses relative URLs, so it
+vulnerability, how to release, try and roll back a version, and the fallback
+hosting. The site uses relative URLs, so it
 works under any path. Because Pages cannot set response headers, the page
 carries its own Content-Security-Policy.
 

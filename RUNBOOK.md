@@ -35,8 +35,9 @@ again only after a deployment. The soft limit of 100 GB per month is about
    incident, wait for GitHub's resolution, then re-run the `canary` workflow
    (Actions → canary → Run workflow) to confirm recovery.
 2. Otherwise, open the latest `pages` run. If the deployment failed, re-run
-   it. If it succeeded but the site is broken, revert the last merged pull
-   request: the revert's push to `main` redeploys the previous version.
+   it. If it succeeded but the site is broken, redeploy the previous release:
+   `gh workflow run pages.yml --ref <previous tag>`. Then fix `main` and
+   publish a new release.
 3. If the outage lasts longer than a day, or recurs, move to the fallback
    hosting below.
 
@@ -53,8 +54,8 @@ again only after a deployment. The soft limit of 100 GB per month is about
   opens it: share links are size-capped and shape-checked, providers never
   come from a link, and an evaluation is stopped after 15 s. If a link
   defeats one of these limits, treat it as a vulnerability (see
-  [SECURITY.md](SECURITY.md)): fix it with a test that reproduces it, and the
-  merge redeploys.
+  [SECURITY.md](SECURITY.md)): fix it with a test that reproduces it, and
+  publish a release with the fix (see "Releasing" below).
 - **Excessive automated traffic.** There is no server to overload; it costs
   only bandwidth. Handle it as throttling above.
 - **A look-alike copy of the playground.** Report it to the host (GitHub:
@@ -81,7 +82,8 @@ published: 30 days for Critical or High, 60 for Medium, 120 for Low.
    `npm install --save-exact <direct dependency>@<fixed version>`, or for a
    transitive dependency, add an `overrides` entry in `package.json`. Run
    `npm run verify` and `npm audit`, open a pull request and get it reviewed.
-   The merge redeploys the site; visitors get the fix on their next page load.
+   Then publish a release (see "Releasing" below); visitors get the fix on
+   their next page load.
 5. **The Dogwood engine.** If the vulnerability is in `@aws/dogwood-wasm`,
    fix it in `dogwood-policy/dogwood-wasm`, publish a new version, then bump
    it here (see "Updating Dogwood" in the README).
@@ -102,6 +104,25 @@ certificate that expires in fewer than 21 days, or one that does not verify,
 check [githubstatus.com](https://www.githubstatus.com/), check that the Pages
 settings still show "Enforce HTTPS", and open a GitHub support ticket. If it
 is not fixed within a week, move to the fallback hosting.
+
+## Releasing
+
+The site is deployed only from releases (`.github/workflows/pages.yml`):
+
+1. Merge the changes to `main` (each pull request is reviewed and passes
+   `verify` and `secret-scan`). To try a pull request before it is released,
+   download its `site-pr-<number>` build from the CI run's summary and serve
+   it locally, for example with `npx vite preview --outDir <dir>`. To try
+   `main`, run `npm run build && npm run preview`.
+2. Publish a release from `main` with a new `v*` tag, for example
+   `gh release create v0.2.0 --target main --generate-notes`. Only the
+   dogwood-dev team can create `v*` tags, and they can never be moved or
+   deleted.
+3. The `pages` workflow checks that the tag is on `main`, builds and tests it,
+   deploys it and smoke-tests the published site.
+
+A pre-release (`--prerelease`) is built and tested but not deployed. To roll
+back, redeploy an earlier release: `gh workflow run pages.yml --ref <tag>`.
 
 ## Fallback hosting
 

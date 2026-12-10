@@ -138,7 +138,10 @@ SHA-256. `.github/workflows/pages.yml` builds and verifies the site on every pus
 `main`, publishes `dist/` to GitHub Pages and then smoke-tests the published
 site anonymously (`build-tools/smoke.ts`: the page, its exact
 Content-Security-Policy, the bundle and the engine). `canary.yml` runs the same
-smoke test daily. The site uses relative URLs, so it
+smoke test daily, and also checks the site's TLS certificate
+(`build-tools/certificate.ts`: valid for the host, TLS 1.2 or 1.3, at least 21
+days before it expires). The certificate check needs only a TLS handshake, so
+it runs even while the site requires sign-in. The site uses relative URLs, so it
 works under any path. Because Pages cannot set response headers, the page
 carries its own Content-Security-Policy.
 
